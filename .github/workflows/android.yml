@@ -68,7 +68,7 @@ jobs:
           for tab in 0 1; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false auto > "$RUNNER_TEMP/relay-js/auto.js"
             node --check "$RUNNER_TEMP/relay-js/auto.js"
-            for mode in posted blank; do
+            for mode in posted blank restore; do
               java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false "$mode" > "$RUNNER_TEMP/relay-js/$mode.js"
               node --check "$RUNNER_TEMP/relay-js/$mode.js"
               node tests/post-blank-fixture.cjs "$RUNNER_TEMP/relay-js/$mode.js" "$tab" "$mode"
@@ -86,6 +86,11 @@ jobs:
           done
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"
           node tests/long-draft-fixture.cjs "$RUNNER_TEMP/relay-js/long.js"
+      - name: Test baseline gate (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/baseline-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/baseline-test" app/src/probe/java/com/colosseum/arena/BaselineCheck.java tests/BaselineCheckTest.java
+          java -cp "$RUNNER_TEMP/baseline-test" com.colosseum.arena.BaselineCheckTest
       - name: Test destination preflight (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/destination-test"

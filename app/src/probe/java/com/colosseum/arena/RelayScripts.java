@@ -98,10 +98,11 @@ final class RelayScripts {
    const log=logs[0];
    if(getComputedStyle(log).flexDirection==='column-reverse')return {status:'order_ambiguous'};
    const items=list(log,'[data-message-item][data-message-role]');
-   if(!items.length)return {status:'turn_missing'};
+   if(!items.length)return {status:'turn_missing',turns:0};
    const last=items[items.length-1];
-   if(last.getAttribute('data-message-role')!=='assistant')return {status:'no_reply'};
-   if(list(last,'[data-hatch-markdown-streaming="true"],[aria-busy="true"]').length)return {status:'generating'};
+   const lastRole=last.getAttribute('data-message-role')==='assistant'?'assistant':last.getAttribute('data-message-role')==='user'?'user':'other';
+   if(lastRole!=='assistant')return {status:'no_reply',lastRole,turns:items.length,reason:'latest_not_assistant'};
+   if(list(last,'[data-hatch-markdown-streaming="true"],[aria-busy="true"]').length)return {status:'generating',lastRole,turns:items.length};
    const bodies=list(last,'[data-hatch-assistant-message-body]');
    if(!bodies.length)return {status:'response_missing'};
    const text=norm(bodies.map(e=>e.innerText||'').join('\\n\\n'));
@@ -113,10 +114,33 @@ final class RelayScripts {
    const user=parts.length===1?norm(parts[0].innerText):plain.length===1?norm(plain[0].innerText):'';
    const userSource=parts.length===1?'muse_paragraph':plain.length===1?'muse_plain':!previous?'muse_user_missing':'muse_ambiguous';
    const userId=previous?.getAttribute('data-message-id')||'';
-   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user,userId,userSource,userCount:bubbles.length,userParts:parts.length||plain.length}:{status:'no_reply'};
+   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user,userId,userSource,userCount:bubbles.length,userParts:parts.length||plain.length,lastRole,turns:items.length}:{status:'no_reply',lastRole,turns:items.length,reason:'assistant_body_empty'};
    """)+"})()";
  }
 
+
+ static String restoreProbe(int tab){
+  return prelude(tab)+"""
+   if(document.readyState!=='complete')return {status:'document_loading'};
+   if(!scope||list(scope,editorSelector).filter(usable).length!==1)return {status:'composer_missing'};
+   """+(tab==0?"""
+   const turns=list(document,'[data-virtualized-turn]');
+   if(!turns.length)return {status:'turn_missing',turns:0};
+   const last=turns[turns.length-1];
+   const users=list(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]'));
+   const bodies=list(last,'[data-response-body]');
+   if(!users.length&&!bodies.length)return {status:'turn_not_rendered',turns:turns.length};
+   return {status:'restored',turns:turns.length,lastRole:bodies.length?'assistant':'user'};
+   """:"""
+   const logs=list(document,'[role="log"]');
+   if(logs.length!==1||getComputedStyle(logs[0]).flexDirection==='column-reverse')return {status:'log_ambiguous'};
+   const items=list(logs[0],'[data-message-item][data-message-role]');
+   if(!items.length)return {status:'turn_missing',turns:0};
+   const last=items[items.length-1],role=last.getAttribute('data-message-role');
+   if(!last.getAttribute('data-message-id')||!['user','assistant'].includes(role))return {status:'turn_not_rendered',turns:items.length};
+   return {status:'restored',turns:items.length,lastRole:role};
+   """)+"})()";
+ }
  static String posted(int tab){
   return prelude(tab)+"""
    """+(tab==0?"""
