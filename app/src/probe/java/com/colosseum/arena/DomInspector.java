@@ -3,7 +3,9 @@ package com.colosseum.arena;
 /** User-triggered, read-only developer diagnostics. Never reads form values,
  * cookies, storage, hidden raw HTML or network traffic. */
 final class DomInspector {
- static String script(boolean includeText){return "(()=>{const includeText="+includeText+";"+"""
+ static String script(boolean includeText){return script(includeText,-1,-1);}
+ static String tap(double x,double y){return script(false,x,y);}
+ private static String script(boolean includeText,double x,double y){return "(()=>{const includeText="+includeText+";const tapX="+x+";const tapY="+y+";"+"""
  try{
    const lines=[];
    const clean=s=>String(s||'').replace(/\\s+/g,' ').trim();
@@ -41,7 +43,7 @@ final class DomInspector {
      for(const k of ['aria-label','title']){
        const v=clean(e.getAttribute(k));
        if(!v)continue;
-       if(/^(?:send(?: message| prompt)?|stop(?: generating| generation| response)?|copy(?: message| response)?|regenerate|retry|voice(?: mode)?|start voice|dictate|submit|cancel|attach(?: files)?|送信|メッセージを送信|回答を停止|生成を停止|停止|コピー|再生成|再試行|音声|音声モード|添付|キャンセル)$/i.test(v))result.push(k+'='+v);
+       if(/^(?:send(?: message| prompt)?|stop(?: generating| generation| response)?|copy(?: message| response)?|regenerate|retry|voice(?: mode)?|start voice|dictate|submit|cancel|attach(?: files)?|送信|メッセージを送信|回答を停止|生成を停止|停止|コピー|再生成|再試行|音声|音声モード|添付|キャンセル|new(?: chat| thread| conversation| side chat)|create(?: new)?(?: chat| thread| conversation| side chat)|add(?: chat| thread| side chat)|chat switcher|switch chat|open(?: chat)? menu|close(?: chat)? menu|menu|sidebar|main chat|side chats?|search|more|新規チャット|新しいチャット|チャットを作成|新規スレッド|新しいスレッド|サイドチャット(?:を作成|を追加)?|メインチャット|チャットを切り替え|メニュー|サイドバー|検索|その他|追加|新規作成|新規|[+＋])$/i.test(v))result.push(k+'='+v);
        else result.push(k+'=[present; value omitted]');
      }
      return result.join(' ');
@@ -52,8 +54,55 @@ final class DomInspector {
      for(const e of visible.slice(-limit))lines.push(path(e,depth)+(e.matches('button,[role="button"]')?' / '+label(e)+' disabled='+Boolean(e.disabled||e.getAttribute('aria-disabled')==='true'):''));
      return visible;
    }
+
+   // Report only fixed route words, identifier shape, and recognized query names.
+   const routeShape=()=>{
+     const known=/^(?:app|chat|chats|c|g|thread|threads|conversation|conversations|side-chat|side-chats|main|home|new|agent|agents|muse|hatch)$/i;
+     const shape=s=>known.test(s)?s:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s)?':uuid':/^[0-9]+$/.test(s)?':numeric':/^[A-Za-z0-9_-]{16,128}$/.test(s)?':opaque-id':':segment';
+     const p=location.pathname.split('/').filter(Boolean).map(shape).join('/');
+     const allowed=/^(?:threadId|thread_id|conversationId|conversation_id|chatId|chat_id|thread|conversation|chat)$/i;
+     const keys=Array.from(new URLSearchParams(location.search).keys()).filter(k=>allowed.test(k));
+     return '/'+p+' / known query keys='+(keys.length?Array.from(new Set(keys)).join(','):'none')+' / fragment='+(location.hash?'present':'none');
+   };
+   const navSelector='button,[role="button"],[role="menuitem"],[role="tab"],a[href]';
+   const navRoot='nav,aside,[role="navigation"],[role="menu"],[role="dialog"],[data-testid="hatch-chat-leading-controls"],[data-testid="hatch-chat-switcher-trigger"]';
+   const excludedNav='[data-message-item],[data-response-body],[data-virtualized-turn],[data-hatch-composer-root],[data-thread-scroll-footer],[data-composer-input],[data-testid="hatch-thread-row"]';
+   const controlText=e=>{
+     const v=clean(e.innerText);
+     return /^(?:[+＋]|サイドチャット|メインチャット|新規作成|新規チャット|新しいチャット|新規スレッド|チャットを作成|新しいスレッド|追加|検索|New chat|New thread|New conversation|Side chats?|Main chat|Create chat|Add chat)$/i.test(v)?v:v?'[text omitted]':'';
+   };
+   const details=e=>path(e,5)+' / '+label(e)+' text='+controlText(e)+' disabled='+Boolean(e.disabled||e.getAttribute('aria-disabled')==='true');
+   function navSection(){
+     const visible=query(navSelector).filter(e=>screen(e)&&!e.closest(excludedNav));
+     const preferred=visible.filter(e=>e.closest(navRoot)||label(e)&&!label(e).includes('[present; value omitted]')||controlText(e)&&controlText(e)!=='[text omitted]');
+     const ordered=Array.from(new Set([...preferred,...visible]));
+     lines.push('','[navigation controls] onScreen='+visible.length+' priority='+preferred.length+' shown='+Math.min(24,ordered.length));
+     for(const e of ordered.slice(0,24))lines.push(details(e));
+   }
+   lines.push('host='+location.hostname,'route shape='+routeShape(),'readyState='+document.readyState,'mode='+(includeText?'STRUCTURE + TEST TEXT':'STRUCTURE ONLY'),'viewport='+innerWidth+'x'+innerHeight);
+   if(tapX>=0&&tapX<=1&&tapY>=0&&tapY<=1){
+     const px=Math.max(0,Math.min(innerWidth-1,Math.floor(tapX*innerWidth)));
+     const py=Math.max(0,Math.min(innerHeight-1,Math.floor(tapY*innerHeight)));
+     const hit=document.elementFromPoint(px,py);
+     lines.push('','[selected element — read only] point='+px+','+py);
+     if(!hit)return JSON.stringify({status:'ok',report:lines.concat(['No element at point']).join('\\n'),summary:'tap:no_element'});
+     lines.push('hit: '+path(hit,6));
+     const control=hit.closest(navSelector);
+     if(control){
+       lines.push('nearest control: '+details(control));
+       lines.push('control parent: '+(control.parentElement?path(control.parentElement,6):'none'));
+       const adjacent=control.parentElement?Array.from(control.parentElement.children).filter(e=>e!==control&&shown(e)).slice(0,8):[];
+       for(const e of adjacent)lines.push('sibling: '+path(e,3)+' / '+label(e)+' text='+controlText(e));
+       const icons=Array.from(control.querySelectorAll('svg,[data-testid]')).slice(0,8);
+       for(const e of icons)lines.push('child: '+path(e,3));
+     }else lines.push('No button/link ancestor; inspect hit and parent structure.');
+     lines.push('No click dispatched. No form values, cookies, storage, raw URL identifiers or network requests.');
+     return JSON.stringify({status:'ok',report:lines.join('\\n').slice(0,18000),summary:'tap:'+(control?'control':'element')});
+   }
+   navSection();
+
    const roots=section('document regions','main,[role="main"],[role="log"],[role="feed"],[data-hatch-chat-column],[data-thread-scroll-footer]',8,3);
-   lines.unshift('host='+location.hostname,'readyState='+document.readyState,'mode='+(includeText?'STRUCTURE + TEST TEXT':'STRUCTURE ONLY'),'viewport='+innerWidth+'x'+innerHeight);
+
    const markers='[data-message-author-role],[data-message-item],[data-content-search-unit-key],[data-talvt-turn-state],[data-hatch-assistant-message-body],[data-hatch-markdown-streaming]';
    const items=section('message and turn structures',markers,14,6);
    const inputs=section('input structures (no values)','textarea,[contenteditable="true"],[role="textbox"]',6,5);
@@ -86,7 +135,7 @@ final class DomInspector {
      for(const v of fragments)lines.push(v.p+'\\n  TEXT: '+v.text);
      lines.push('Fragments='+fragments.length+' / bounded to on-screen text; not a transcript.');
    }
-   lines.push('','No raw HTML, form values, cookies, storage or network requests. Current document only; iframe/shadow content not inspected.');
+   lines.push('','No raw HTML, form values, cookies, storage, raw URL identifiers or network requests. Current document only; iframe/shadow content not inspected.');
    // Bound sections separately so the final state and text are not lost to a verbose early section.
    let out=[],used=0;
    for(const l of lines){let v=l.length>1100?l.slice(0,1100)+' [line truncated]':l;if(used+v.length>54000){out.push('[report truncated]');break;}out.push(v);used+=v.length+1;}

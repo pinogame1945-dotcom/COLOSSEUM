@@ -86,11 +86,16 @@ jobs:
           done
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"
           node tests/long-draft-fixture.cjs "$RUNNER_TEMP/relay-js/long.js"
+      - name: Test destination preflight (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/destination-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/destination-test" app/src/probe/java/com/colosseum/arena/DestinationCheck.java tests/DestinationCheckTest.java
+          java -cp "$RUNNER_TEMP/destination-test" com.colosseum.arena.DestinationCheckTest
       - name: Check DOM inspector JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/dom-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/dom-test" app/src/probe/java/com/colosseum/arena/DomInspector.java tests/DomInspectorTest.java
-          for mode in false true; do
+          for mode in false true tap; do
             java -cp "$RUNNER_TEMP/dom-test" com.colosseum.arena.DomInspectorTest "$mode" > "$RUNNER_TEMP/dom-test/inspect-$mode.js"
             node --check "$RUNNER_TEMP/dom-test/inspect-$mode.js"
           done

@@ -21,6 +21,9 @@ public final class BrowserActivity extends Activity {
  private TextView status, report;
  private int selected=0;
  private boolean clearing=false, relaying=false, inspecting=false;
+ private View tapInspector;
+ private final android.os.Handler tapHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+ private Runnable tapExpiry;
  private final RelayGuard relayGuard=new RelayGuard();
  private final ArrayList<String> relayLog=new ArrayList<>();
  private android.app.AlertDialog relayDialog;
@@ -128,14 +131,39 @@ public final class BrowserActivity extends Activity {
  }
  
  private void inspectDom(){
-  if(clearing||relaying||inspecting||tabs.get(selected).isEmpty())return;
+  if(clearing||relaying||inspecting||live!=null||bootstrap!=null||tabs.get(selected).isEmpty())return;
   final int tab=selected;final WebView w=current();final String url=w.getUrl();
   if(!https(url)){tell("HTTPSページを開いてください");return;}
   new AlertDialog.Builder(this).setTitle(NAMES[tab]+" / DOM解析")
-   .setMessage("本文付きは画面内のテスト文章を含みます。状態記録は構造のみを保存し、後から比較できます。保存はアプリ実行中のメモリのみです。")
-   .setNegativeButton("取消",null)
-   .setNeutralButton("構造のみ",(d,i)->runInspection(tab,w,url,false,false))
-   .setPositiveButton("本文付き",(d,i)->runInspection(tab,w,url,true,false)).show();
+   .setItems(new String[]{"構造のみ（ナビゲーション含む）","要素をタップして解析（操作しない）","本文付き（テスト文章のみ）"},(d,i)->{
+    if(i==1)armTapInspection(tab,w,url);
+    else runInspection(tab,w,url,i==2,false);
+   }).setNegativeButton("取消",null).show();
+ }
+ private void cancelTapInspection(){
+  if(tapExpiry!=null){tapHandler.removeCallbacks(tapExpiry);tapExpiry=null;}
+  if(tapInspector!=null){detach(tapInspector);tapInspector=null;inspecting=false;}
+ }
+ private void armTapInspection(int tab,WebView w,String url){
+  if(clearing||relaying||inspecting||live!=null||bootstrap!=null||selected!=tab||!top(tab,w)||!url.equals(w.getUrl())||arenaOpen)return;
+  inspecting=true;
+  View overlay=new View(this);
+  tapInspector=overlay;
+  overlay.setClickable(true);overlay.setContentDescription("要素選択モード。次のタップは解析のみ");
+  frame.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+  tell("解析したいボタンを1回タップ。操作は実行されません。30秒で解除。");
+  tapExpiry=()->{if(tapInspector==overlay){cancelTapInspection();tell("要素選択を解除しました");}};
+  tapHandler.postDelayed(tapExpiry,30000);
+  overlay.setOnTouchListener((v,event)->{
+   if(event.getActionMasked()==MotionEvent.ACTION_UP){
+    float x=event.getX(),y=event.getY();int width=v.getWidth(),height=v.getHeight();
+    cancelTapInspection();
+    if(width>0&&height>0&&x>=0&&y>=0&&x<width&&y<height)runInspectionScript(tab,w,url,false,false,DomInspector.tap(x/width,y/height),true);
+    return true;
+   }
+   if(event.getActionMasked()==MotionEvent.ACTION_CANCEL)cancelTapInspection();
+   return true;
+  });
  }
  private void quickInspection(){
   if(clearing||relaying||inspecting||tabs.get(selected).isEmpty())return;
@@ -143,24 +171,25 @@ public final class BrowserActivity extends Activity {
   if(!https(url)){tell("HTTPSページを開いてください");return;}
   runInspection(selected,w,url,false,true);
  }
- private void runInspection(int tab,WebView w,String url,boolean includeText,boolean quick){
+ private void runInspection(int tab,WebView w,String url,boolean includeText,boolean quick){runInspectionScript(tab,w,url,includeText,quick,DomInspector.script(includeText),false);}
+ private void runInspectionScript(int tab,WebView w,String url,boolean includeText,boolean quick,String script,boolean tap){
   if(clearing||relaying||inspecting||selected!=tab||!top(tab,w)||!url.equals(w.getUrl())){tell("ページが変わったため中止");return;}
   inspecting=true;
   final android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
   final boolean[] finished={false};
   final Runnable timeout=()->{if(!finished[0]){finished[0]=true;inspecting=false;tell("DOM解析タイムアウト");}};
   h.postDelayed(timeout,12000);
-  w.evaluateJavascript(DomInspector.script(includeText),value->{
+  w.evaluateJavascript(script,value->{
    if(finished[0])return;finished[0]=true;h.removeCallbacks(timeout);inspecting=false;
    if(isFinishing()||isDestroyed()||clearing||selected!=tab||!top(tab,w)||!url.equals(w.getUrl()))return;
    JSONObject r=relayResult(value);
    if(!"ok".equals(r.optString("status"))){tell("DOM解析失敗: "+r.optString("status","no_result"));return;}
    String stamp=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(new java.util.Date());
    ArrayList<String> history=inspectionStates.get(tab);
-   history.add(stamp+" / "+(quick?"QUICK":includeText?"TEXT":"STRUCTURE")+" / "+r.optString("summary"));
+   history.add(stamp+" / "+(tap?"TAP":quick?"QUICK":includeText?"TEXT":"STRUCTURE")+" / "+r.optString("summary"));
    while(history.size()>6)history.remove(0);
    if(quick){tell(NAMES[tab]+" 状態記録 "+history.size()+"/6");return;}
-   String reportText="COLOSSEUM DOM INSPECTOR v0.7 / "+NAMES[tab]+"\n"+r.optString("report");
+   String reportText="COLOSSEUM DOM INSPECTOR v0.17 / "+NAMES[tab]+"\n"+r.optString("report");
    lastInspection[tab]=reportText;
    showInspection(tab);
   });
@@ -615,7 +644,7 @@ public final class BrowserActivity extends Activity {
  private Button arenaButton(LinearLayout row,String name,Runnable action){
   Button b=new Button(this);b.setAllCaps(false);b.setText(name);b.setTextSize(12);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{if(!clearing)action.run();});return b;
  }
- private void showArena(boolean show){
+ private void showArena(boolean show){cancelTapInspection();
   if(arenaPanel==null)return;arenaOpen=show;arenaPanel.setVisibility(show?View.VISIBLE:View.GONE);
   getPreferences(MODE_PRIVATE).edit().putBoolean("arena_open",show).apply();
   if(show){refreshArena();renderArena(true);}
@@ -804,15 +833,24 @@ public final class BrowserActivity extends Activity {
   }
   void fill(int to){
    update(dispatchAuthor+" → "+NAMES[to]+" 入力");select(to);
-   later(()->eval(to,RelayScripts.autoRead(to),before->{
-    if(!candidate(before)||!lastId[to].equals(before.optString("id"))){stopLive("宛先の発言が変化 "+NAMES[to]);return;}
+   later(()->checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to])),400);
+  }
+  void checkDestination(int to,DestinationCheck check){
+   eval(to,RelayScripts.autoRead(to),before->{
+    String state=before.optString("status");
+    DestinationCheck.Result result=check.observe(state,candidate(before),before.optString("id"),before.optString("userId"));
+    logRelay("AUTO 宛先確認 "+NAMES[to]+" / "+check.attempts()+"/"+DestinationCheck.MAX+" / "+state+" / "+result+" / sameId="+lastId[to].equals(before.optString("id")));
+    if(result==DestinationCheck.Result.CHANGED){stopLive("宛先の発言が変化 "+NAMES[to]);return;}
+    if(result==DestinationCheck.Result.BLOCKED){stopLive("宛先確認停止 "+NAMES[to]+" / "+state);return;}
+    if(result==DestinationCheck.Result.EXHAUSTED){stopLive("宛先確認タイムアウト "+NAMES[to]+" / "+state);return;}
+    if(result==DestinationCheck.Result.WAIT){later(()->checkDestination(to,check),1000);return;}
     eval(to,RelayScripts.posted(to),posted->{beforePost=posted.optString("marker");
     eval(to,RelayScripts.write(to,body,false),r->{
      logRelay("AUTO fill "+NAMES[to]+" / "+r.optString("status")+relayCounts(r));
      if(!"filled".equals(r.optString("status"))&&!"verify_pending".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
      later(()->readyToSend(to,0),350);
     });});
-   }),400);
+   });
   }
   void readyToSend(int to,int attempt){
    eval(to,RelayScripts.sendPrepared(to,body,false),r->{
@@ -843,11 +881,11 @@ public final class BrowserActivity extends Activity {
  private void detach(WebView v){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
  private void closePopup(int tab,WebView v){if(live!=null&&tab<2)stopLive("ウィンドウ変更");ArrayList<WebView> s=tabs.get(tab);if(s.size()<=1||s.get(0)==v||!s.remove(v))return;detach(v);v.destroy();if(tab==selected)attach();}
  private void ensureTab(int n){if(tabs.get(n).isEmpty()){WebView w=create(n);tabs.get(n).add(w);w.loadUrl(restored[n].isEmpty()?HOMES[n]:restored[n]);}}
- private void select(int n){if(clearing)return;selected=n;ensureTab(n);if(live==null)getPreferences(MODE_PRIVATE).edit().putInt("selected",n).apply();attach();refreshArena();}
+ private void select(int n){if(clearing)return;cancelTapInspection();selected=n;ensureTab(n);if(live==null)getPreferences(MODE_PRIVATE).edit().putInt("selected",n).apply();attach();refreshArena();}
  private void attach(){frame.removeAllViews();WebView w=current();detach(w);frame.addView(w,new FrameLayout.LayoutParams(-1,-1));if(live!=null){View shield=new View(this);shield.setClickable(true);shield.setContentDescription("AUTO実行中・操作停止");frame.addView(shield,new FrameLayout.LayoutParams(-1,-1));}refresh();}
  private void refresh(){if(tabs.get(selected).isEmpty())return;for(int i=0;i<3;i++)buttons[i].setEnabled(i!=selected);String url=current().getUrl();String host=url==null?"未読込":Uri.parse(url).getHost();status.setText(NAMES[selected]+" | "+host+" | "+states[selected]);report.setText("手動判定: "+results[selected]);}
  private void back(){WebView w=current();if(w.canGoBack())w.goBack();else if(tabs.get(selected).size()>1)closePopup(selected,w);}
- @Override public void onBackPressed(){if(bootstrap!=null){finishBootstrap("戻る操作");return;}if(arenaOpen){showArena(false);return;}if(live!=null){stopLive("戻る操作");return;}if(clearing)return;if(current().canGoBack()||tabs.get(selected).size()>1)back();else super.onBackPressed();}
+ @Override public void onBackPressed(){if(tapInspector!=null){cancelTapInspection();tell("要素選択を解除しました");return;}if(bootstrap!=null){finishBootstrap("戻る操作");return;}if(arenaOpen){showArena(false);return;}if(live!=null){stopLive("戻る操作");return;}if(clearing)return;if(current().canGoBack()||tabs.get(selected).size()>1)back();else super.onBackPressed();}
  private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
  private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
  private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<3;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
@@ -858,6 +896,6 @@ public final class BrowserActivity extends Activity {
   if(request==715&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new java.io.IOException();out.write(exportText.getBytes(java.nio.charset.StandardCharsets.UTF_8));tell("履歴を保存しました");}catch(Exception e){tell("履歴出力失敗");}exportText="";return;}
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
- @Override protected void onPause(){super.onPause();if(bootstrap!=null)finishBootstrap("画面離脱・新規作成停止 / "+bootstrap.lastCheck);if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<3;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
- @Override protected void onDestroy(){if(bootstrap!=null)finishBootstrap("Activity終了");stopLive("Activity終了");stopRelay("終了");destroyViews(false);super.onDestroy();}
+ @Override protected void onPause(){super.onPause();cancelTapInspection();if(bootstrap!=null)finishBootstrap("画面離脱・新規作成停止 / "+bootstrap.lastCheck);if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<3;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
+ @Override protected void onDestroy(){cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");stopLive("Activity終了");stopRelay("終了");destroyViews(false);super.onDestroy();}
 }
