@@ -4,7 +4,7 @@ const code=fs.readFileSync(process.argv[2],'utf8'),tab=Number(process.argv[3]);
 function el(text='',attrs={},map={}){
  return {innerText:text,isConnected:true,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,querySelectorAll:s=>map[s]||[],querySelector:s=>(map[s]||[])[0]||null,closest:()=>null};
 }
-function run(ambiguous=false){
+function run(ambiguous=false,restricted=false,withComposer=false){
  const editor=el(),scope=el('',{}, {'button':[]});
  scope.querySelectorAll=s=>s==='button'?[]:[editor];
  let doc;
@@ -14,7 +14,8 @@ function run(ambiguous=false){
   const user=el('hello\nCopy Edit',{}, {'.whitespace-pre-wrap':ambiguous?[el('hello'),el('other')]:[el('hello')]});
   const state=el('',{'data-talvt-turn-state':'complete'});
   const turn=el('',{}, {'[data-response-body]':[content],'[data-talvt-turn-state]':[state],'[data-search-result-target]':[user]});
-  doc=el('',{}, {'[data-thread-scroll-footer]':[scope],'[data-virtualized-turn]':[turn]});
+  doc=el('',{}, {'[data-thread-scroll-footer]':restricted&&!withComposer?[]:[scope],'[data-virtualized-turn]':[turn]});
+  if(restricted)doc.body=el('一時的な制限により、このチャットを読み込めません。 しばらくしてからもう一度試してください。');
  }else{
   const bubble=el('hello Copy',{}, {'p.whitespace-pre-wrap':ambiguous?[el('hello'),el('other')]:[el('hello')]});
   const user=el('hello Copy Edit',{'data-message-role':'user','data-message-id':'user-2'},{'.bg-chat-user-bubble':[bubble]});
@@ -30,4 +31,5 @@ assert.equal(result.status,'ok');assert.equal(result.text,'answer');assert.equal
 assert.equal(result.userSource,tab===0?'gpt_text':'muse_paragraph');
 if(tab===1)assert.equal(result.userId,'user-2');
 assert.equal(run(true).user,'');
+if(tab===0){assert.equal(run(false,true).status,'service_restricted');assert.equal(run(false,true,true).status,'ok');}
 console.log('PASS auto prompt fixture',tab);
