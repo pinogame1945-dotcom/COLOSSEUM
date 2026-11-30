@@ -6,6 +6,16 @@ public final class SessionTest{
   eq(ThreadLocation.safe(0,"https://chatgpt.com/"),"");
   eq(ThreadLocation.safe(0,"https://chatgpt.com.evil.test/c/abc"),"");
   eq(ThreadLocation.safe(1,"https://muse.ai/chat/abc?token=secret"),"https://muse.ai/chat/abc");
+  eq(ThreadLocation.safe(1,"https://muse.ai/thread/new"),"");
+  eq(ThreadLocation.safe(1,"https://muse.ai/thread/new?threadId=abc"),"");
+  eq(ThreadLocation.liveOnly(1,"https://muse.ai/thread/new"),false);
+  eq(ThreadLocation.newRoute(1,ThreadLocation.MUSE_NEW),true);
+  eq(ThreadLocation.newRoute(1,"https://muse.ai/"),false);
+  eq(ThreadLocation.newRoute(0,"https://chatgpt.com/"),true);
+  eq(ThreadLocation.newRoute(0,"https://chatgpt.com/?x=1"),false);
+  eq(ThreadLocation.createdRoute(1,"https://muse.ai/thread/12345678-1234-1234-1234-123456789abc"),true);
+  eq(ThreadLocation.createdRoute(0,"https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc"),true);
+  eq(ThreadLocation.createdRoute(1,"https://muse.ai/thread/new"),false);
   eq(ThreadLocation.safe(1,"https://muse.ai/chat?threadId=abc&token=secret"),"https://muse.ai/chat?threadId=abc");
   eq(ThreadLocation.safe(1,"https://muse.ai/oauth/callback?threadId=abc"),"");
   eq(ThreadLocation.liveOnly(1,"https://muse.ai/chat#unknown"),true);eq(ThreadLocation.liveOnly(1,"https://muse.ai/login#unknown"),false);

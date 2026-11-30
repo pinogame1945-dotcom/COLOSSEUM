@@ -51,11 +51,11 @@ final class RelayScripts {
    // On the GPT home screen the composer can be outside the thread footer.
    // Only accept a unique composer/form with its own explicit trailing controls.
    if(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com'){
-    if(!matching.length&&location.pathname==='/'&&!document.querySelectorAll('[data-virtualized-turn],[data-response-body],[data-message-author-role]').length){
+    if(!matching.length&&location.pathname==='/'&&!list(document,'[data-virtualized-turn],[data-response-body],[data-message-author-role]').length){
      const homeEditors=list(document,editorSelector).filter(usable);
      if(homeEditors.length===1){
       const e=homeEditors[0];
-      const parents=[e.closest('form'),e.closest('[data-composer-root]')].filter((x,i,a)=>x&&a.indexOf(x)===i&&visible(x));
+      const parents=[e.closest('[data-composer-body]'),e.closest('form'),e.closest('[data-composer-root]')].filter((x,i,a)=>x&&a.indexOf(x)===i&&visible(x));
       const valid=parents.filter(x=>list(x,editorSelector).filter(usable).length===1&&list(x,'[data-composer-trailing-controls]').length===1);
       if(valid.length&&valid.every(x=>x===valid[0]||x.contains(valid[0])||valid[0].contains(x))){
        scope=valid.find(x=>valid.every(y=>y===x||y.contains(x)))||null;
@@ -153,15 +153,19 @@ final class RelayScripts {
    if(norm(fields[0].isContentEditable?fields[0].innerText:fields[0].value))return {status:'not_blank',reason:'draft_exists',...info};
    """+(tab==0?"""
    if(location.pathname!=='/')return {status:'not_blank',reason:'not_home_route',...info};
-   const turns=document.querySelectorAll('[data-virtualized-turn],[data-response-body],[data-message-author-role]').length;
-   if(turns)return {status:'not_blank',reason:'existing_messages',turns,...info};
+   const totalTurns=document.querySelectorAll('[data-virtualized-turn],[data-response-body],[data-message-author-role]').length;
+   const turns=list(document,'[data-virtualized-turn],[data-response-body],[data-message-author-role]').length;
+   if(turns)return {status:'not_blank',reason:'existing_messages',turns,totalTurns,...info};
+   return {status:'blank',turns,totalTurns,...info};
    """:"""
+   if(location.pathname!=='/thread/new')return {status:'not_blank',reason:'not_new_route',...info};
    const logs=list(document,'[role="log"]');
    if(logs.length!==1)return {status:'not_blank',reason:'log_count',logs:logs.length,...info};
    const turns=document.querySelectorAll('[data-message-item],[data-hatch-assistant-message-body]').length;
    if(turns)return {status:'not_blank',reason:'existing_messages',turns,...info};
+   return {status:'blank',turns,logs:logs.length,...info};
    """)+"""
-   return {status:'blank',...info};
+   
    """+"})()";
  }
 
