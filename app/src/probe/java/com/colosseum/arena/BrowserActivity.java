@@ -39,7 +39,7 @@ public final class BrowserActivity extends Activity {
   button(nav,"戻る",()->back());button(nav,"再読込",()->current().reload());
   button(nav,"ホーム",()->current().loadUrl(HOMES[selected]));button(nav,"外部",()->external());
   root.addView(nav);
-  LinearLayout relayRow=new LinearLayout(this);button(relayRow,"発言を承認中継",()->requestRelay(false));root.addView(relayRow);
+  LinearLayout relayRow=new LinearLayout(this);button(relayRow,"発言を承認中継",()->requestRelay(false));button(relayRow,"DOM解析",()->inspectDom());root.addView(relayRow);
   frame=new FrameLayout(this);root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   report=label("",12);root.addView(report);
   LinearLayout bottom=new LinearLayout(this);
@@ -79,6 +79,34 @@ public final class BrowserActivity extends Activity {
   return w;
  }
  
+ private void inspectDom(){
+  if(clearing||relaying||tabs.get(selected).isEmpty())return;
+  final int tab=selected;final WebView w=current();final String url=w.getUrl();
+  if(!https(url)){tell("HTTPSページを開いてください");return;}
+  new AlertDialog.Builder(this).setTitle(NAMES[tab]+" / DOM解析")
+   .setMessage("現在のページを一度だけ解析します。本文付きは表示済みテスト文章を含みます。Cookie・ストレージ・入力値は読みません。外部送信はしません。")
+   .setNegativeButton("取消",null)
+   .setNeutralButton("構造のみ",(d,i)->runInspection(tab,w,url,false))
+   .setPositiveButton("本文付き",(d,i)->runInspection(tab,w,url,true)).show();
+ }
+ private void runInspection(int tab,WebView w,String url,boolean includeText){
+  if(clearing||relaying||selected!=tab||!top(tab,w)||!url.equals(w.getUrl())){tell("ページが変わったため中止");return;}
+  w.evaluateJavascript(DomInspector.script(includeText),value->{
+   if(isFinishing()||isDestroyed()||clearing||selected!=tab||!top(tab,w)||!url.equals(w.getUrl()))return;
+   JSONObject r=relayResult(value);
+   if(!"ok".equals(r.optString("status"))){tell("DOM解析失敗: "+r.optString("status","no_result"));return;}
+   String reportText="COLOSSEUM DOM INSPECTOR v0.6 / "+NAMES[tab]+"\n"+r.optString("report");
+   ScrollView sc=new ScrollView(this);TextView tx=new TextView(this);tx.setText(reportText);tx.setTextSize(12);
+   tx.setTypeface(android.graphics.Typeface.MONOSPACE);tx.setTextIsSelectable(true);tx.setPadding(14,12,14,12);sc.addView(tx);
+   new AlertDialog.Builder(this).setTitle(NAMES[tab]+" / DOM構造")
+    .setView(sc).setPositiveButton("閉じる",null)
+    .setNeutralButton("解析結果をコピー",(d,i)->{
+     android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+     cm.setPrimaryClip(android.content.ClipData.newPlainText("COLOSSEUM DOM report",reportText));
+     tell("コピーしました。共有前に内容を確認してください。");
+    }).show();
+  });
+ }
  private boolean relayOrigin(int tab,String url){
   if(tab<0||tab>1||url==null)return false;
   Uri u=Uri.parse(url);String h=u.getHost();if(!"https".equalsIgnoreCase(u.getScheme())||h==null||u.getPort()!=-1&&u.getPort()!=443)return false;
@@ -104,7 +132,7 @@ public final class BrowserActivity extends Activity {
    if(clearing||selected!=from||!top(from,src)||!sourceUrl.equals(src.getUrl())||!relayOrigin(from,src.getUrl())){relaying=false;return;}
    JSONObject result=relayResult(value);String body=result.optString("text");
    if(!"ok".equals(result.optString("status"))||body.trim().isEmpty()||body.length()>16000){
-    relaying=false;tell("回答を特定できません。文章を長押し選択し、AIへ中継を押してください。");return;
+    relaying=false;tell("取得失敗: "+result.optString("status","no_result")+" / DOM解析で確認してください。");return;
    }
    ScrollView preview=new ScrollView(this);TextView content=label(body,16);content.setTextIsSelectable(true);preview.addView(content);
    new AlertDialog.Builder(this).setTitle(NAMES[from]+" → "+NAMES[to]+" / 1件だけ中継")
@@ -133,7 +161,7 @@ public final class BrowserActivity extends Activity {
    else if("filled".equals(state)){recordRelay(from,body,"承認中継・入力済み");tell("入力済み。相手画面から送信できます。");}
    else if("manual_send".equals(state)){recordRelay(from,body,"承認中継・入力済み");tell("入力済み。送信ボタンを一意に特定できないため手動送信してください。");}
    else if("draft_exists".equals(state))tell("入力途中の文章があるため中止しました。");
-   else tell("中継できませんでした。入力欄を確認してください。再送は自動で行いません。");
+   else tell("中継失敗: "+(state.isEmpty()?"no_result":state)+" / DOM解析で確認してください。");
   });
  }
  private void recordRelay(int from,String body,String mode){
