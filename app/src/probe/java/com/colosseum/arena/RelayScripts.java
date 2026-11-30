@@ -226,10 +226,12 @@ final class RelayScripts {
    """+"})()";
  }
  // One check per invocation; Java owns the bounded wait and issues at most one click.
- static String sendPrepared(int tab,String body,boolean click){
+ static String sendPrepared(int tab,String body,boolean click){return sendPrepared(tab,body,click,false);}
+ static String sendPrepared(int tab,String body,boolean click,boolean requireImage){
+  if(requireImage&&tab!=0&&tab!=1)throw new IllegalArgumentException("image target");
   if(tab==4)return DeepSeekScripts.send(body,click);
   if(tab==3)return GrokScripts.send(body,click);
-  return prelude(tab)+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
+  return prelude(tab)+(requireImage?AttachmentProbe.imageGateFunction()+"if(imageGate(scope,"+tab+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const fields=list(scope,editorSelector).filter(usable);
