@@ -97,50 +97,13 @@ final class RelayScripts {
     const g=imageGate(root,tab);
     if(image)return g;
     if(!root)return g;
-    // Preserve exact matches, including full names split across nested text nodes.
-    const normalize=s=>String(s||'').normalize('NFC').trim();
-    const expected=normalize(name);
-    const nodes=[...root.querySelectorAll('[title],[aria-label],span,div,p')].filter(e=>visible(e)&&!e.closest('[contenteditable=true],textarea'));
-    const values=e=>[e.getAttribute('title'),e.getAttribute('aria-label'),e.textContent,e.innerText].map(normalize).filter(Boolean);
-    const safeText=e=>!e.querySelector?.('[contenteditable=true],textarea,input[type=file]');
-    const exact=!!expected&&nodes.some(e=>safeText(e)&&values(e).includes(expected));
-    let shortened=false;
-    // A truncated name is only evidence inside a compact card containing the
-    // single loaded local thumbnail and a distinct remove control. Never accept
-    // bare prefixes, arbitrary images, or a matching string in the editor.
-    if(!exact&&g.imageState==='preview_ready'){
-     const thumb=[...root.querySelectorAll('img')].filter(visible)[0];
-     const ir=thumb.getBoundingClientRect();
-     const prefix=s=>{
-      const m=s.match(/^(.*?)\\s*(?:\\.{3}|…)$/u);
-      if(!m)return false;
-      const part=m[1].trimEnd();
-      return part.length>=8&&part.length<expected.length&&expected.startsWith(part);
-     };
-     const candidates=nodes.filter(e=>safeText(e)&&values(e).some(prefix));
-     for(const e of candidates){
-      let card=e;
-      for(let depth=0;card&&card!==root&&depth<7;depth++,card=card.parentElement){
-       if(!safeText(card)||!card.contains?.(thumb))continue;
-       const cr=card.getBoundingClientRect();
-       if(cr.width<ir.width||cr.height<ir.height||cr.width>ir.width+100||cr.height>ir.height+100)continue;
-       const buttons=[...card.querySelectorAll('button,[role=button]')].filter(visible);
-       const remove=buttons.filter(b=>{
-        const labels=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('data-testid')].filter(Boolean).join(' ');
-        if(/remove|delete|削除|取り除|添付を解除/i.test(labels))return true;
-        // Unlabelled close affordance: small button overlapping thumbnail top-right.
-        if(labels.trim())return false;
-        const br=b.getBoundingClientRect();
-        return br.width>=12&&br.width<=48&&br.height>=12&&br.height<=48&&
-         Math.abs((br.left+br.right)/2-ir.right)<=32&&Math.abs((br.top+br.bottom)/2-ir.top)<=32;
-       });
-       if(remove.length===1&&buttons.length===1){shortened=true;break;}
-      }
-      if(shortened)break;
-     }
-    }
-    const seen=exact||shortened;
-    return {...g,filenameMatched:seen,fileMatch:exact?'exact':shortened?'truncated_card':'none',imageState:g.imageState==='busy_or_alert'?g.imageState:seen?'preview_ready':g.imageState==='empty'?'empty':'ambiguous'};
+    // Diagnostic / manual preview only; direct delivery does not wait on this.
+    const expected=String(name||'').normalize('NFC').trim();
+    const seen=!!expected&&[...root.querySelectorAll('[title],[aria-label],span,div,p')].some(e=>{
+     if(!visible(e)||e.closest('[contenteditable=true],textarea')||e.querySelector?.('[contenteditable=true],textarea,input[type=file]'))return false;
+     return [e.getAttribute('title'),e.getAttribute('aria-label'),e.textContent,e.innerText].some(v=>String(v||'').normalize('NFC').trim()===expected);
+    });
+    return {...g,filenameMatched:seen,fileMatch:seen?'exact':'none',imageState:g.imageState==='busy_or_alert'?g.imageState:seen?'preview_ready':g.imageState==='empty'?'empty':'ambiguous'};
    };
   """;
  }
