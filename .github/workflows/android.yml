@@ -51,6 +51,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/session-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/session-test" app/src/probe/java/com/colosseum/arena/ThreadLocation.java app/src/probe/java/com/colosseum/arena/HumanQueue.java tests/SessionTest.java
           java -cp "$RUNNER_TEMP/session-test" com.colosseum.arena.SessionTest
+      - name: Test arena history (JVM mock JSON)
+        run: |
+          mkdir -p "$RUNNER_TEMP/history-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/history-test" tests/history-stubs/org/json/*.java app/src/probe/java/com/colosseum/arena/ArenaHistory.java tests/ArenaHistoryTest.java
+          java -cp "$RUNNER_TEMP/history-test" com.colosseum.arena.ArenaHistoryTest
       - name: Test approved relay guard (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/relay-test"
@@ -66,6 +71,7 @@ jobs:
             for mode in posted blank; do
               java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false "$mode" > "$RUNNER_TEMP/relay-js/$mode.js"
               node --check "$RUNNER_TEMP/relay-js/$mode.js"
+              node tests/post-blank-fixture.cjs "$RUNNER_TEMP/relay-js/$mode.js" "$tab" "$mode"
             done
             node tests/auto-prompt-fixture.cjs "$RUNNER_TEMP/relay-js/auto.js" "$tab"
             for write in false true; do

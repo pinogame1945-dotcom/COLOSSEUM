@@ -126,7 +126,7 @@ final class RelayScripts {
  }
  static String blank(int tab){
   return prelude(tab)+"""
-   if(!scope||busy())return {status:'not_ready'};
+   if(document.readyState!=='complete'||!scope||busy())return {status:'not_ready'};
    const fields=list(scope,editorSelector).filter(usable);
    if(fields.length!==1||norm(fields[0].isContentEditable?fields[0].innerText:fields[0].value))return {status:'not_blank'};
    """+(tab==0?"""
