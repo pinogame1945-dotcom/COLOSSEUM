@@ -46,6 +46,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/round-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/round-test" app/src/probe/java/com/colosseum/arena/RoundGate.java tests/RoundGateTest.java
           java -cp "$RUNNER_TEMP/round-test" com.colosseum.arena.RoundGateTest
+      - name: Test approved relay guard (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/relay-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/relay-test" app/src/probe/java/com/colosseum/arena/RelayGuard.java tests/RelayGuardTest.java
+          java -cp "$RUNNER_TEMP/relay-test" com.colosseum.arena.RelayGuardTest
       - name: Check DOM inspector JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/dom-test"
