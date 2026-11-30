@@ -14,14 +14,19 @@ final class RelayScripts {
    const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||'').trim();
    const stopping=e=>/^(stop|stop generating|stop generation|stop response|停止|回答を停止|生成を停止)$/i.test(label(e))||['stop-button','stop-generating-button'].includes(e.getAttribute('data-testid'));
    const norm=s=>String(s||'').replace(/\\r\\n/g,'\\n').trim();
-   const scope=document.querySelector("""+(tab==0?"'[data-thread-scroll-footer]'":"'[data-hatch-composer-root]'")+"""
+   const scopes=list(document,"""+(tab==0?"'[data-thread-scroll-footer]'":"'[data-hatch-composer-root]'")+"""
    );
+   const editorSelector="""+(tab==0?"'[data-composer-markdown][role=\"textbox\"][contenteditable=\"true\"], [data-composer-input] [role=\"textbox\"][contenteditable=\"true\"]'":"'textarea,[role=\"textbox\"][contenteditable=\"true\"]'")+"""
+   ;
+   const matching=scopes.filter(e=>list(e,editorSelector).some(usable));
+   const scope=matching.length===1?matching[0]:matching.length===0&&scopes.length===1?scopes[0]:null;
+   const scopeCount=scopes.length,matchingCount=matching.length;
    const busy=()=>Boolean(scope&&list(scope,'button').some(stopping));
    """;
  }
  static String read(int tab,boolean selectedOnly){
   return prelude(tab)+"const selectedOnly="+selectedOnly+";"+"""
-   if(!scope)return {status:'composer_missing'};
+   if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const chosen=String(window.getSelection()||'').trim();
    if(chosen)return {status:'ok',text:chosen,kind:'selection'};
@@ -55,11 +60,10 @@ final class RelayScripts {
  }
  static String write(int tab,String body,boolean send){
   return prelude(tab)+"const body="+JSONObject.quote(body)+";const send="+send+";"+"""
-   if(!scope)return {status:'composer_missing'};
+   if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
-   const fields=list(scope,"""+(tab==0?"'[data-composer-input] [role=\"textbox\"][contenteditable=\"true\"]'":"'textarea,[role=\"textbox\"][contenteditable=\"true\"]'")+"""
-   ).filter(usable);
-   if(fields.length!==1)return {status:'composer_ambiguous',count:fields.length};
+   const fields=list(scope,editorSelector).filter(usable);
+   if(fields.length!==1)return {status:'composer_ambiguous',count:fields.length,scopes:scopeCount,matching:matchingCount};
    const el=fields[0];
    const val=()=>norm(el.isContentEditable?el.innerText:el.value);
    if(val())return {status:'draft_exists'};

@@ -243,11 +243,16 @@ public final class BrowserActivity extends Activity {
   if(!relayGuard.valid(ticket)||clearing||!top(from,src)||!top(to,dest)||!sourceUrl.equals(src.getUrl())||!targetUrl.equals(dest.getUrl())||!relayOrigin(from,src.getUrl())||!relayOrigin(to,dest.getUrl())){stopRelay("target/source changed");tell("会話が変わったため中止");return;}
   if(!relayGuard.reserve(key)){stopRelay("duplicate");tell("重複中継を停止");return;}
   select(to);armRelayTimeout(ticket,"write");
+  relayHandler.postDelayed(()->{
+  if(!relayGuard.valid(ticket))return;
+  if(clearing||selected!=to||!top(to,dest)||!targetUrl.equals(dest.getUrl())){relayGuard.releaseBeforeMutation(ticket,key,"origin");stopRelay("target changed before write");return;}
   dest.evaluateJavascript(RelayScripts.write(to,body,send),value->{
    if(isFinishing()||isDestroyed()||!relayGuard.valid(ticket))return;
    disarmRelayTimeout();
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
-   stopRelay("write "+state+" / "+body.length()+" chars");
+   boolean released=relayGuard.releaseBeforeMutation(ticket,key,state);
+   String counts=result.has("count")?" / candidates="+result.optInt("count")+" scopes="+result.optInt("scopes",-1)+" matching="+result.optInt("matching",-1):"";
+   stopRelay("write "+state+" / "+body.length()+" chars"+counts+(released?" / retry_allowed":""));
    if(!top(to,dest)||!targetUrl.equals(dest.getUrl())){tell("画面が変わりました。送信状態は手動確認してください。");return;}
    if("sent_click".equals(state)||"filled".equals(state)||"manual_send".equals(state)){
     final boolean clicked="sent_click".equals(state);
@@ -256,8 +261,9 @@ public final class BrowserActivity extends Activity {
      .setNegativeButton("閉じる",null)
      .setPositiveButton("操作履歴を記録",(d,i)->recordRelay(from,body,clicked?"送信操作・配送未確認":"入力済み・未送信")).show();
    }else if("draft_exists".equals(state))tell("入力途中の文章を保護しました。");
-   else tell("中継失敗: "+state+" / 自動再試行なし。");
+   else tell("中継失敗: "+state+(released?" / 手動再試行可能":" / 自動再試行なし。"));
   });
+  },250);
  }
  private void recordRelay(int from,String body,String mode){
   try{
