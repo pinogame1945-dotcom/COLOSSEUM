@@ -14,7 +14,7 @@ final class RelayScripts {
    const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||'').trim();
    const stopping=e=>/^(stop|stop generating|stop generation|stop response|停止|回答を停止|生成を停止)$/i.test(label(e))||['stop-button','stop-generating-button'].includes(e.getAttribute('data-testid'));
    const norm=s=>String(s||'').replace(/\\r\\n/g,'\\n').trim();
-   const scope=document.querySelector("""+(tab==0?"'[data-thread-scroll-footer]'":"' [data-hatch-composer-root]'".replace(" [","["))+"""
+   const scope=document.querySelector("""+(tab==0?"'[data-thread-scroll-footer]'":"'[data-hatch-composer-root]'")+"""
    );
    const busy=()=>Boolean(scope&&list(scope,'button').some(stopping));
    """;
