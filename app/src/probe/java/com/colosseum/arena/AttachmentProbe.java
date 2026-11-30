@@ -115,30 +115,10 @@ final class AttachmentProbe {
    return {status:'chooser_click_requested'};
   """+"})()";
  }
- /** Same conservative readiness predicate used at preview polling and the final send click. */
- static String imageGateFunction(){
-  return """
-   const imageGate=(root,tab)=>{
-    if(!root)return {imageState:'no_composer',imageCount:0};
-    const shown=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
-    const imgs=[...root.querySelectorAll('img')].filter(shown);
-    const n=imgs.length;
-    const blocked=[...root.querySelectorAll('progress,[role=progressbar],[aria-busy=true],[role=alert]')].some(shown)||[...document.querySelectorAll('progress,[role=progressbar],[aria-busy=true]')].some(shown);
-    if(blocked)return {imageState:'busy_or_alert',imageCount:n};
-    if(n===0)return {imageState:'empty',imageCount:0};
-    if(n!==1)return {imageState:'ambiguous',imageCount:n};
-    const e=imgs[0],src=e.getAttribute('src')||'';
-    const kind=src.startsWith('data:')?'data':src.startsWith('blob:')?'blob':'other';
-    const rect=e.getBoundingClientRect();
-    if(kind!==(tab===0?'data':'blob')||!e.complete||e.naturalWidth<=0||rect.width<24||rect.height<24)return {imageState:'not_ready',imageCount:n};
-    return {imageState:'preview_ready',imageCount:n};
-   };
-  """;
- }
  /** Only structure/counts. Never read file names, values, content, credentials or arbitrary labels. */
  static String script(int tab){
   String origin=tab==0?"(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com')":"(location.hostname==='muse.ai'||location.hostname.endsWith('.muse.ai'))";
-  return "(()=>{if(location.protocol!=='https:'||location.port&&location.port!=='443'||!"+origin+")return {status:'origin'};"+imageGateFunction()+"const gateTab="+tab+";"+"""
+  return "(()=>{if(location.protocol!=='https:'||location.port&&location.port!=='443'||!"+origin+")return {status:'origin'};"+RelayScripts.imageGateFunction()+"const gateTab="+tab+";"+"""
    const visible=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
    const inputs=[...document.querySelectorAll('input[type=file]')];
    const safeAccept=s=>String(s||'').split(',').slice(0,20).map(x=>x.trim()).filter(x=>/^(?:[a-z0-9.+-]+\\/[a-z0-9.*+-]+|\\*\\/\\*|\\.[a-z0-9]{1,12})$/i.test(x)).join(',');

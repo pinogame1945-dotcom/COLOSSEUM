@@ -3,6 +3,26 @@ import org.json.JSONObject;
 
 /** Approved relay scripts; autoRead is used only in an explicitly started bounded live test. */
 final class RelayScripts {
+ /** Same conservative readiness predicate used at preview polling and the final send click. */
+ static String imageGateFunction(){
+  return """
+   const imageGate=(root,tab)=>{
+    if(!root)return {imageState:'no_composer',imageCount:0};
+    const shown=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+    const imgs=[...root.querySelectorAll('img')].filter(shown);
+    const n=imgs.length;
+    const blocked=[...root.querySelectorAll('progress,[role=progressbar],[aria-busy=true],[role=alert]')].some(shown)||[...document.querySelectorAll('progress,[role=progressbar],[aria-busy=true]')].some(shown);
+    if(blocked)return {imageState:'busy_or_alert',imageCount:n};
+    if(n===0)return {imageState:'empty',imageCount:0};
+    if(n!==1)return {imageState:'ambiguous',imageCount:n};
+    const e=imgs[0],src=e.getAttribute('src')||'';
+    const kind=src.startsWith('data:')?'data':src.startsWith('blob:')?'blob':'other';
+    const rect=e.getBoundingClientRect();
+    if(kind!==(tab===0?'data':'blob')||!e.complete||e.naturalWidth<=0||rect.width<24||rect.height<24)return {imageState:'not_ready',imageCount:n};
+    return {imageState:'preview_ready',imageCount:n};
+   };
+  """;
+ }
  private static String origin(int tab){
   return tab==0?"(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com')":"(location.hostname==='muse.ai'||location.hostname.endsWith('.muse.ai'))";
  }
@@ -231,7 +251,7 @@ final class RelayScripts {
   if(requireImage&&tab!=0&&tab!=1)throw new IllegalArgumentException("image target");
   if(tab==4)return DeepSeekScripts.send(body,click);
   if(tab==3)return GrokScripts.send(body,click);
-  return prelude(tab)+(requireImage?AttachmentProbe.imageGateFunction()+"if(imageGate(scope,"+tab+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
+  return prelude(tab)+(requireImage?imageGateFunction()+"if(imageGate(scope,"+tab+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const fields=list(scope,editorSelector).filter(usable);

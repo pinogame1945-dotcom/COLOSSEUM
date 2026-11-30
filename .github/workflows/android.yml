@@ -74,6 +74,10 @@ jobs:
               node tests/post-blank-fixture.cjs "$RUNNER_TEMP/relay-js/$mode.js" "$tab" "$mode"
             done
             node tests/auto-prompt-fixture.cjs "$RUNNER_TEMP/relay-js/auto.js" "$tab"
+            for flag in false true; do
+              java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false "$flag" image > "$RUNNER_TEMP/relay-js/image.js"
+              node --check "$RUNNER_TEMP/relay-js/image.js"
+            done
             for write in false true; do
               for flag in false true; do
                 java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" "$write" "$flag" > "$RUNNER_TEMP/relay-js/script.js"
