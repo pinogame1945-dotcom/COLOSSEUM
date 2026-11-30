@@ -63,6 +63,10 @@ jobs:
           for tab in 0 1; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false auto > "$RUNNER_TEMP/relay-js/auto.js"
             node --check "$RUNNER_TEMP/relay-js/auto.js"
+            for mode in posted blank; do
+              java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false "$mode" > "$RUNNER_TEMP/relay-js/$mode.js"
+              node --check "$RUNNER_TEMP/relay-js/$mode.js"
+            done
             node tests/auto-prompt-fixture.cjs "$RUNNER_TEMP/relay-js/auto.js" "$tab"
             for write in false true; do
               for flag in false true; do
