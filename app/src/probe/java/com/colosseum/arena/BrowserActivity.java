@@ -817,7 +817,7 @@ public final class BrowserActivity extends Activity {
  }
  private void refreshArena(){
   if(arenaState==null)return;
-  if(attachments.selected()&&!attachments.valid()){attachments.note("PICK clear reason=scope_changed");if(directImageRun!=null)directImageRun.fail("添付対象の状態変更");attachments.clear();if(!directBlocked)resetAttachmentSequence();}refreshAttachment();
+  if(attachments.selected()&&!attachments.valid()){attachments.note("PICK clear reason=scope_changed");attachments.clear();if(directImageRun!=null)directImageRun.fail("添付対象の状態変更");else if(!directBlocked)resetAttachmentSequence();}refreshAttachment();
   String key=activePair();
   String msg=bootstrap!=null?bootstrap.status:loadingRoom?"スレッド切替中・会話を確認中":live==null?(lastAutoOutcome.startsWith("新規作成停止:")?lastAutoOutcome:key.isEmpty()?"BROWSERで参加AIの会話を開いてください":lastAutoOutcome+" / STARTまたは発言"):autoStatus.getText().toString();
   JSONObject room=findRoom(roomId);roomTitle.setText((room==null?"ARENA 未登録":room.optString("name"))+" · "+members().length+"AI ▾");
@@ -1042,6 +1042,7 @@ public final class BrowserActivity extends Activity {
     lastAttachmentBaseline[tab]=baseline.toString();
     attachments.note("DIRECT baseline "+displayName(tab)+" status="+flight.safe(baseline.optString("status"))+" state="+flight.safe(baseline.optString("imageState")));
     eval(tab,script(tab,"init",""),r->{
+     lastAttachmentBaseline[tab]+="\n[自動判定基準]\n"+r.toString();
      if(!"direct_ready".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
      if(tab==0)preflight(1);else readNext();
     });
@@ -1089,6 +1090,7 @@ public final class BrowserActivity extends Activity {
     attempted=true;attachments.markDirectAttempt(tab);
     eval(tab,script(tab,"deliver",""),r->{
      attachments.note("DIRECT delivery response "+displayName(tab)+" status="+flight.safe(r.optString("status")));
+     if(r.optString("status").isEmpty()){attachments.note("DIRECT delivery response missing "+displayName(tab)+"; preview only, no redispatch");poll(tab,0,0);return;}
      if(!"direct_dispatched".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
      poll(tab,0,0);
     },()->{attachments.note("DIRECT delivery response timeout "+displayName(tab)+"; preview only, no redispatch");poll(tab,0,0);});
