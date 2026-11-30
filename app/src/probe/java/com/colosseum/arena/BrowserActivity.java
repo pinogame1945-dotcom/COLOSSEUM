@@ -127,7 +127,7 @@ public final class BrowserActivity extends Activity {
   });
   w.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){if(https(req.getUrl().toString()))return false;if(req.isForMainFrame())note(tab,v,"HTTPS以外の遷移を停止");return true;}
-   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){flight.record("PAGE START "+NAMES[tab]);if(live!=null&&Participants.has(live.mask,tab))stopLive("ページ遷移");note(tab,v,"読込中");}
+   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){flight.record("PAGE START "+NAMES[tab]);if(tab==4)flight.navigation(v);if(live!=null&&Participants.has(live.mask,tab))stopLive("ページ遷移");note(tab,v,"読込中");}
    @Override public void onPageFinished(WebView v,String url){flight.record("PAGE FINISH "+NAMES[tab]);rememberThread(tab,v,url);if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");checkRoomLoaded();CookieManager.getInstance().flush();}
    @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){rememberThread(tab,v,url);}
    @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())note(tab,v,"エラー "+e.getErrorCode());}
@@ -1090,11 +1090,11 @@ public final class BrowserActivity extends Activity {
       " editors="+j.optInt("editors",-1)+" actions="+j.optInt("actions",-1)+" icon="+safe(j.optString("icon"))+
       " logs="+j.optInt("logs",-1)+" scroller="+j.optBoolean("scroller")+" tailGap="+j.optInt("gap",-1)+
       " rows="+j.optInt("rows",-1)+" users="+j.optInt("users",-1)+" answers="+j.optInt("answers",-1)+" footer="+j.optInt("footer",-1);
-    }else detail="status="+safe(j.optString("status"))+" reason="+safe(j.optString("reason"))+" turns="+j.optInt("turns",-1);
+    }else {detail="status="+safe(j.optString("status"))+" reason="+safe(j.optString("reason"))+" turns="+j.optInt("turns",-1);if(j.has("diagThread"))detail+=" thread="+j.optBoolean("diagThread")+" tail="+j.optBoolean("diagTail")+" logs="+j.optInt("diagLogs",-1)+" gap="+j.optInt("diagGap",-1)+" actions="+j.optInt("diagActions",-1)+" icon="+safe(j.optString("diagIcon"))+" rows="+j.optInt("diagRows",-1)+" reverse="+j.optBoolean("diagReverse");}
    }catch(RuntimeException ignored){}
    record("JS END #"+id+" "+(now()-start)+"ms "+detail);
   }
-  String safe(String s){return s.matches("[a-z_]{1,32}")?s:"-";}
+  String safe(String s){return s.matches("[a-z_]{1,40}")?s:"-";}
   synchronized void failed(long id,RuntimeException e){pending.remove(id);warned.remove(id);record("JS ERROR #"+id+" "+e.getClass().getSimpleName());}
   synchronized void abandon(long id){pending.remove(id);warned.remove(id);record("JS ABANDON #"+id);}
   synchronized String snapshot(){return lines.isEmpty()?"記録なし":String.join("\n",lines);}
@@ -1114,6 +1114,7 @@ public final class BrowserActivity extends Activity {
    if(t-lastMemory>=10000){lastMemory=t;Runtime rt=Runtime.getRuntime();record("MEM appJavaUsedKiB="+(rt.totalMemory()-rt.freeMemory())/1024+" appNativeAllocKiB="+android.os.Debug.getNativeHeapAllocatedSize()/1024);}
    persist();
   }
+  void navigation(WebView w){if(w==probeView&&probeId!=0){abandon(probeId);probeId=0;}}
   void probe(){
    if(closed||clearing||isFinishing()||isDestroyed()||tabs.size()<=4)return;
    WebView w=tabs.get(4).size()==1?tabs.get(4).get(0):null;
