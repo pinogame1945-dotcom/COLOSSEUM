@@ -214,7 +214,7 @@ public final class BrowserActivity extends Activity {
    history.add(stamp+" / "+(tap?"TAP":quick?"QUICK":includeText?"TEXT":"STRUCTURE")+" / "+r.optString("summary"));
    while(history.size()>6)history.remove(0);
    if(quick){tell(NAMES[tab]+" 状態記録 "+history.size()+"/6");return;}
-   String reportText="COLOSSEUM DOM INSPECTOR v0.22 / "+NAMES[tab]+"\n"+r.optString("report");
+   String reportText="COLOSSEUM DOM INSPECTOR v0.22.1 / "+NAMES[tab]+"\n"+r.optString("report");
    lastInspection[tab]=reportText;
    try{showInspection(tab);}catch(RuntimeException e){logRelay("DOM レポート表示失敗 "+e.getClass().getSimpleName());tell("解析結果の表示失敗: "+e.getClass().getSimpleName());}
   });

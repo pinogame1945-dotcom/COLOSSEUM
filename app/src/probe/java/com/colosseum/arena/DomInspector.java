@@ -48,6 +48,38 @@ final class DomInspector {
      }
      return result.join(' ');
    }
+   // Read only bounded geometry of the observed primary composer action.
+   const deepAction='[role="button"].ds-button--primary.ds-button--filled.ds-button--circle';
+   function iconProbe(e){
+     const classes=(e.getAttribute('class')||'').split(/\\s+/).filter(safeToken).slice(0,32).join(' ');
+     const svgs=Array.from(e.querySelectorAll('svg'));
+     const parts=[];let incomplete=svgs.length>2;
+     for(const svg of svgs.slice(0,2)){
+       const nodes=Array.from(svg.querySelectorAll('path,rect,circle,line,polyline,polygon,ellipse'));
+       incomplete=incomplete||nodes.length>12||!!svg.querySelector('use,image,foreignObject');
+       for(const n of nodes.slice(0,12)){
+         const a=[];
+         for(const k of ['d','points','x','y','x1','x2','y1','y2','width','height','rx','ry','cx','cy','r','transform']){
+           const v=n.getAttribute(k);
+           if(v===null)continue;
+           const valid=k==='d'?/^[MmZzLlHhVvCcSsQqTtAaEe0-9.,+\\s-]+$/.test(v):k==='transform'?/^[A-Za-z0-9.,+()\\s-]+$/.test(v):/^[0-9.eE,+\\s-]+$/.test(v);
+           if(!valid||v.length>1600){incomplete=true;continue;}
+           a.push(k+'='+v.trim().replace(/\\s+/g,' '));
+         }
+         parts.push(n.localName+' '+a.join(' '));
+       }
+     }
+     const material=parts.join('|');
+     let hash=2166136261;for(let i=0;i<material.length;i++)hash=Math.imul(hash^material.charCodeAt(i),16777619);
+     const sig=material&&!incomplete?(hash>>>0).toString(16).padStart(8,'0'):'unknown';
+     const aria=e.getAttribute('aria-disabled');
+     return {summary:'icon='+sig+' svg='+svgs.length+' shapes='+parts.length+' incomplete='+incomplete+' aria-disabled='+(aria===null?'absent':/^(true|false)$/.test(aria)?aria:'present')+' disabled='+Boolean(e.disabled)+' onScreen='+screen(e),classes,parts};
+   }
+   function emitIcon(e){
+     const p=iconProbe(e);lines.push('action '+p.summary,'action classes='+p.classes);
+     for(const s of p.parts)lines.push('geometry: '+s);
+     return p.summary;
+   }
    function section(title,s,limit,depth=4){
      const raw=all(s),visible=raw.filter(shown);
      lines.push('','['+title+'] total='+raw.length+' rendered='+visible.length+' onScreen='+visible.filter(screen).length);
@@ -59,7 +91,7 @@ final class DomInspector {
    const routeShape=()=>{
      const known=/^(?:app|chat|chats|c|g|thread|threads|conversation|conversations|side-chat|side-chats|main|home|new|agent|agents|muse|hatch|history|grok|deepseek|s|session|sessions)$/i;
      const shape=s=>known.test(s)?s:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s)?':uuid':/^[0-9]+$/.test(s)?':numeric':/^[A-Za-z0-9_-]{16,128}$/.test(s)?':opaque-id':':segment';
-     const p=location.pathname.split('/').filter(Boolean).map(shape).join('/');
+     const p=location.pathname.split('/').filter(Boolean).map((s,i)=>location.hostname==='chat.deepseek.com'&&i===0&&s==='a'?'a':shape(s)).join('/');
      const allowed=/^(?:threadId|thread_id|conversationId|conversation_id|chatId|chat_id|thread|conversation|chat)$/i;
      const keys=Array.from(new URLSearchParams(location.search).keys()).filter(k=>allowed.test(k));
      return '/'+p+' / known query keys='+(keys.length?Array.from(new Set(keys)).join(','):'none')+' / fragment='+(location.hash?'present':'none');
@@ -88,7 +120,9 @@ final class DomInspector {
      if(!hit)return JSON.stringify({status:'ok',report:lines.concat(['No element at point']).join('\\n'),summary:'tap:no_element'});
      lines.push('hit: '+path(hit,location.hostname==='chat.deepseek.com'?12:6));
      const control=hit.closest(navSelector);
+     let tapExtra='';
      if(control){
+       if(location.hostname==='chat.deepseek.com'&&control.matches(deepAction)&&control.closest('._020ab5b'))tapExtra=emitIcon(control);
        lines.push('nearest control: '+details(control));
        lines.push('control parent: '+(control.parentElement?path(control.parentElement,6):'none'));
        const adjacent=control.parentElement?Array.from(control.parentElement.children).filter(e=>e!==control&&shown(e)).slice(0,8):[];
@@ -97,27 +131,35 @@ final class DomInspector {
        for(const e of icons)lines.push('child: '+path(e,3));
      }else lines.push('No button/link ancestor; inspect hit and parent structure.');
      lines.push('No click dispatched. No form values, cookies, storage, raw URL identifiers or network requests.');
-     return JSON.stringify({status:'ok',report:lines.join('\\n').slice(0,18000),summary:'tap:'+(control?'control':'element')});
+     return JSON.stringify({status:'ok',report:lines.join('\\n').slice(0,18000),summary:'tap:'+(control?'control':'element')+(tapExtra?' | '+tapExtra:'')});
    }
    // Put new-provider evidence first, before the generic verbose navigation report.
    const deep=location.hostname==='chat.deepseek.com';
    let deepSummary='';
    if(deep){
-     const editors=query('textarea,[contenteditable="true"],[role="textbox"]').filter(screen);
+     const editors=query('textarea,[contenteditable="true"],[role="textbox"]');
      const controls='button,[role="button"],[type="submit"],[aria-label],[tabindex]';
+     const actions=query(deepAction).filter(e=>e.closest('._020ab5b'));const actionSummaries=[];
+     lines.push('','[DeepSeek action geometry] rendered='+actions.length);
+     for(const e of actions.slice(0,3))actionSummaries.push(emitIcon(e));
      const semantic='[data-message-id],[data-message-role],[data-role],[data-testid*="message"],[data-testid*="response"],[role="article"],article,[role="log"],[class*="message"],[class*="markdown"],[class*="response"],[class*="thinking"],[class*="reasoning"]';
      const candidates=query(semantic);
-     lines.push('','[DeepSeek probe: editors and nearby controls] visibleEditors='+editors.length);
+     lines.push('','[DeepSeek probe: editors and nearby controls] renderedEditors='+editors.length+' onScreen='+editors.filter(screen).length);
      for(const e of editors.slice(0,2)){
        lines.push('editor: '+path(e,9));
        let a=e.parentElement;
        for(let depth=0;a&&depth<6;depth++,a=a.parentElement){
-         const bs=Array.from(a.querySelectorAll(controls)).filter(x=>x!==e&&!x.contains(e)&&shown(x)&&screen(x));
+         const bs=Array.from(a.querySelectorAll(controls)).filter(x=>x!==e&&!x.contains(e)&&shown(x));
          lines.push('ancestor '+(depth+1)+': '+tag(a)+' controls='+bs.length);
          if(bs.length){for(const x of bs.slice(0,10)){lines.push(path(x,4)+' / '+label(x)+' disabled='+Boolean(x.disabled||x.getAttribute('aria-disabled')==='true'));const icon=x.querySelector('svg');if(icon)lines.push(' icon: '+tag(icon));}if(bs.length>=3)break;}
        }
      }
      lines.push('','[DeepSeek probe: conversation candidates] rendered='+candidates.length+' onScreen='+candidates.filter(screen).length);
+     const rows=query('.ds-virtual-list-visible-items [data-virtual-list-item-key]');
+     lines.push('','[DeepSeek row markers] rendered='+rows.length+' onScreen='+rows.filter(screen).length);
+     const keys=rows.map(e=>e.getAttribute('data-virtual-list-item-key')||'');
+     lines.push('nonemptyKeys='+keys.filter(Boolean).length+' uniqueNonemptyKeys='+new Set(keys.filter(Boolean)).size);
+     for(const e of rows.slice(-6))lines.push('row '+tag(e)+' userParts='+e.querySelectorAll('.ds-message .ds-collapsible-text').length+' answerParts='+e.querySelectorAll('.ds-assistant-message-main-content').length+' controls='+e.querySelectorAll('[role="button"],button').length);
      const anchors=candidates.filter(e=>e.matches('[data-message-id],[data-message-role],[data-role],[role="article"],article,[role="log"],[class*="message"],[class*="markdown"]'));
      for(const e of Array.from(new Set([...anchors.slice(-8),...candidates.slice(-5)])))lines.push(path(e,8));
      const body=query('p,pre,blockquote,li').filter(screen);
@@ -128,7 +170,7 @@ final class DomInspector {
      for(const e of busy.slice(-8))lines.push(path(e,5));
      const visibleControls=query(controls).filter(e=>screen(e));
      const allowedLabels=visibleControls.map(label).filter(x=>x&&!x.includes('[present; value omitted]'));
-     deepSummary='DeepSeek editors='+editors.length+' | candidates='+candidates.length+' | stateCandidates='+busy.length+' | labels='+allowedLabels.slice(-10).join('; ');
+     deepSummary='DeepSeek actions='+actionSummaries.join('; ')+' | rows='+rows.length+' | DeepSeek editors='+editors.length+' | candidates='+candidates.length+' | stateCandidates='+busy.length+' | labels='+allowedLabels.slice(-10).join('; ');
      lines.push('','[DeepSeek quick summary]',deepSummary,'Candidates are unverified. No message text or form values read in structure mode.');
    }
    if(!deep)navSection();

@@ -81,3 +81,6 @@ Selectable membership (at least two of ChatGPT, Muse, Grok; Gemini remains probe
 
 ## v0.22 DeepSeek probe
 Adds a fifth browser tab at https://chat.deepseek.com/ for manual login, UI checks, read-only DOM inspection and state snapshots. DeepSeek is deliberately excluded from ARENA membership and relay scripts; no thread persistence until route shape is verified. Dedicated compact candidate report prioritizes editor surroundings, potential message containers, reasoning/streaming state and visible content structure before generic details. Candidates are not confirmed selectors; inspect empty, draft, generating, completed states on device. No provider network calls or automated login. Existing Trinity membership, storage and relay logic unchanged.
+
+## v0.22.1 DeepSeek icon probe
+Read-only geometry of the primary composer icon (bounded numeric SVG shapes), fingerprint for comparing empty/draft/streaming/completed states, full safe class tokens and disabled attributes. Includes rendered offscreen controls and message key uniqueness counts without exporting key values. Allowlists only the literal DeepSeek path prefix `a`. No relay changes; fingerprints are diagnostic, not proof of action semantics.
