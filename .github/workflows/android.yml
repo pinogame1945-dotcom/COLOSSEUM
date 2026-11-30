@@ -89,6 +89,8 @@ jobs:
             node --check "$RUNNER_TEMP/relay-js/grok-$mode.js"
             node tests/grok-fixture.cjs "$RUNNER_TEMP/relay-js/grok-$mode.js" "$mode"
           done
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 3 false true prepared > "$RUNNER_TEMP/relay-js/grok-click.js"
+          node tests/grok-fixture.cjs "$RUNNER_TEMP/relay-js/grok-click.js" click
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 3 true false > "$RUNNER_TEMP/relay-js/grok-write.js"
           node --check "$RUNNER_TEMP/relay-js/grok-write.js"
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"

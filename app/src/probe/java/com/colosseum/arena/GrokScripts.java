@@ -48,8 +48,8 @@ final class GrokScripts{
  if(!n)return {status:'turn_missing'};
  const e=a[n-1];if(role(e)!=='assistant'||n<2||role(a[n-2])!=='user')return {status:'no_reply',lastRole:role(e),turns:n};
  const id=holder(e),u=userData(a[n-2]),b=list(e,'[data-response-markdown]');
- if(!id||!u||id.id===u.userId||a.filter(x=>holder(x)?.id===id.id).length!==1||a.filter(x=>holder(x)?.id===u.userId).length!==1)return {status:'response_ambiguous'};
- if(b.length!==1||list(id,'[data-testid="response-footer-actions"]').length!==1)return {status:'response_missing'};
+ if(!id||!u||id.id===u.userId||a.filter(x=>holder(x)?.id===id.id).length!==1||a.filter(x=>holder(x)?.id===u.userId).length!==1)return {status:'response_ambiguous',reason:'message_id_or_prompt',turns:n};
+ if(b.length!==1||list(id,'[data-testid="response-footer-actions"]').length!==1)return {status:'response_missing',reason:'body_or_footer',turns:n};
  const text=norm(b[0].innerText);
  return text?{status:'ok',kind:'candidate',id:id.id,text,...u,userSource:'grok_bubble',userCount:1,userParts:1,lastRole:'assistant',turns:n}:{status:'no_reply'};
  """);}
