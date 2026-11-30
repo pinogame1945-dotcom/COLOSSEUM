@@ -1,0 +1,91 @@
+package com.colosseum.arena;
+import android.app.*;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Bundle;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.util.ArrayList;
+
+public final class BrowserActivity extends Activity {
+ private static final String[] NAMES={"ChatGPT","Muse","Gemini"};
+ private static final String[] HOMES={"https://chatgpt.com/","https://muse.ai/","https://gemini.google.com/"};
+ private final ArrayList<ArrayList<WebView>> tabs=new ArrayList<>();
+ private final String[] states={"未読込","未読込","未読込"}, results={"未判定","未判定","未判定"};
+ private final Button[] buttons=new Button[3];
+ private FrameLayout frame;
+ private TextView status, report;
+ private int selected=0;
+ private boolean clearing=false;
+ @Override public void onCreate(Bundle saved){
+  super.onCreate(saved);
+  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+  CookieManager.getInstance().setAcceptCookie(true);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.rgb(22,25,32));
+  root.addView(label("COLOSSEUM / LOGIN LAB",20));
+  LinearLayout row=new LinearLayout(this);
+  for(int i=0;i<3;i++){
+   final int n=i;tabs.add(new ArrayList<>());
+   buttons[i]=button(row,NAMES[i],()->select(n));
+   results[i]=getPreferences(MODE_PRIVATE).getString("result"+i,"未判定");
+  }
+  root.addView(row);status=label("",12);root.addView(status);
+  LinearLayout nav=new LinearLayout(this);
+  button(nav,"戻る",()->back());button(nav,"再読込",()->current().reload());
+  button(nav,"ホーム",()->current().loadUrl(HOMES[selected]));button(nav,"外部",()->external());
+  root.addView(nav);frame=new FrameLayout(this);root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
+  report=label("",12);root.addView(report);
+  LinearLayout bottom=new LinearLayout(this);
+  button(bottom,"判定記録",()->mark());button(bottom,"全判定",()->summary());button(bottom,"初期化",()->reset());
+  root.addView(bottom);setContentView(root);select(0);
+ }
+ private TextView label(String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setPadding(12,5,12,5);return t;}
+ private Button button(LinearLayout row,String text,Runnable fn){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(12);row.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{if(!clearing)fn.run();});return b;}
+ private WebView current(){ArrayList<WebView> s=tabs.get(selected);return s.get(s.size()-1);}
+ private boolean top(int tab,WebView w){ArrayList<WebView> s=tabs.get(tab);return !s.isEmpty()&&s.get(s.size()-1)==w;}
+ private boolean https(String url){return url!=null&&"https".equalsIgnoreCase(Uri.parse(url).getScheme())&&Uri.parse(url).getHost()!=null;}
+ private void note(int tab,WebView w,String text){if(top(tab,w)){states[tab]=text;if(tab==selected)refresh();}}
+ private WebView create(int tab){
+  WebView w=new WebView(this);WebSettings s=w.getSettings();
+  s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+  s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSafeBrowsingEnabled(true);s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
+  CookieManager.getInstance().setAcceptThirdPartyCookies(w,false);
+  w.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){if(https(req.getUrl().toString()))return false;if(req.isForMainFrame())note(tab,v,"HTTPS以外の遷移を停止");return true;}
+   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){note(tab,v,"読込中");}
+   @Override public void onPageFinished(WebView v,String url){if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");CookieManager.getInstance().flush();}
+   @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())note(tab,v,"エラー "+e.getErrorCode());}
+   @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse res){if(req.isForMainFrame())note(tab,v,"エラー HTTP "+res.getStatusCode());}
+   @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();note(tab,v,"TLSエラー: 中止");}
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
+  });
+  w.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,android.os.Message result){
+    if(!gesture||!top(tab,v)||tabs.get(tab).size()>=4)return false;
+    WebView popup=create(tab);tabs.get(tab).add(popup);if(tab==selected)attach();
+    WebView.WebViewTransport transport=(WebView.WebViewTransport)result.obj;transport.setWebView(popup);result.sendToTarget();return true;
+   }
+   @Override public void onCloseWindow(WebView v){closePopup(tab,v);}
+   @Override public void onPermissionRequest(PermissionRequest req){req.deny();}
+   @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback cb){cb.invoke(o,false,false);}
+  });
+  return w;
+ }
+ private void detach(WebView v){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
+ private void closePopup(int tab,WebView v){ArrayList<WebView> s=tabs.get(tab);if(s.size()<=1||s.get(0)==v||!s.remove(v))return;detach(v);v.destroy();if(tab==selected)attach();}
+ private void select(int n){if(clearing)return;selected=n;if(tabs.get(n).isEmpty()){WebView w=create(n);tabs.get(n).add(w);w.loadUrl(HOMES[n]);}attach();}
+ private void attach(){frame.removeAllViews();WebView w=current();detach(w);frame.addView(w,new FrameLayout.LayoutParams(-1,-1));refresh();}
+ private void refresh(){if(tabs.get(selected).isEmpty())return;for(int i=0;i<3;i++)buttons[i].setEnabled(i!=selected);String url=current().getUrl();String host=url==null?"未読込":Uri.parse(url).getHost();status.setText(NAMES[selected]+" | "+host+" | "+states[selected]);report.setText("手動判定: "+results[selected]);}
+ private void back(){WebView w=current();if(w.canGoBack())w.goBack();else if(tabs.get(selected).size()>1)closePopup(selected,w);}
+ @Override public void onBackPressed(){if(clearing)return;if(current().canGoBack()||tabs.get(selected).size()>1)back();else super.onBackPressed();}
+ private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
+ private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
+ private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<3;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
+ private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{clearing=true;destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();for(int j=0;j<3;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
+ private void destroyViews(boolean clear){frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
+ @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
+ @Override protected void onDestroy(){destroyViews(false);super.onDestroy();}
+}
