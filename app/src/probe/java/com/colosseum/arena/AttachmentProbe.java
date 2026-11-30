@@ -123,8 +123,9 @@ final class AttachmentProbe {
    const safeAccept=s=>String(s||'').split(',').slice(0,20).map(x=>x.trim()).filter(x=>/^(?:[a-z0-9.+-]+\\/[a-z0-9.*+-]+|\\*\\/\\*|\\.[a-z0-9]{1,12})$/i.test(x)).join(',');
    const words=/^(attach|attach file|attach files|add files|upload|upload file|upload files|add photos and files|添付|ファイルを添付|ファイルを追加|ファイルをアップロード|写真とファイルを追加)$/i;
    const controls=[...document.querySelectorAll('button,[role=button],label')].filter(e=>visible(e)&&words.test((e.getAttribute('aria-label')||e.getAttribute('title')||'').trim()));
-   const root=inputs.length&&inputs[0].closest('form')||document.querySelector('[data-hatch-composer-root]');
-   const scope=root||null;
+   const roots=[...document.querySelectorAll('[data-thread-scroll-footer],[data-hatch-composer-root]')].filter(visible);
+   const forms=[...new Set(inputs.map(e=>e.closest('form')).filter(Boolean))];
+   const scope=roots.length===1?roots[0]:roots.length===0&&forms.length===1?forms[0]:null;
    const count=(r,s)=>r?[...r.querySelectorAll(s)].filter(visible).length:0;
    const safeToken=v=>/^[a-z][a-z0-9_-]{0,70}$/i.test(v||'')?v:'';
    const known=/attach|upload|file|preview|remove|delete|image|photo|composer|progress/i;
