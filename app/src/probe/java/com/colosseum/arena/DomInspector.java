@@ -7,8 +7,8 @@ final class DomInspector {
  try{
    const lines=[];
    const visible=e=>{if(!e||!e.isConnected||!e.getClientRects().length)return false;const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden';};
-   const clean=s=>String(s||'').replace(/\\\\s+/g,' ').trim();
-   const token=s=>/^[A-Za-z0-9_:.@/\\\\-]{1,90}$/.test(s)&&!/[a-f0-9]{24,}/i.test(s)&&!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i.test(s);
+   const clean=s=>String(s||'').replace(/\\s+/g,' ').trim();
+   const token=s=>/^[-A-Za-z0-9_:.@]{1,90}$/.test(s)&&!/[a-f0-9]{24,}/i.test(s)&&!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i.test(s);
    const attrKeys=['id','class','role','type','contenteditable','data-testid','data-message-author-role','aria-live','aria-disabled','aria-busy'];
    const quote=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
    function tag(e){
@@ -16,7 +16,7 @@ final class DomInspector {
      for(const k of attrKeys){
        if(!e.hasAttribute(k))continue;
        let v=e.getAttribute(k)||'';
-       if(k==='class')v=v.split(/\\\\s+/).filter(token).slice(0,8).join(' ');
+       if(k==='class')v=v.split(/\\s+/).filter(token).slice(0,8).join(' ');
        else if(!token(v))v='[redacted]';
        if(v)attrs.push(k+'="'+quote(v)+'"');
      }

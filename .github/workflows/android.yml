@@ -46,6 +46,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/round-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/round-test" app/src/probe/java/com/colosseum/arena/RoundGate.java tests/RoundGateTest.java
           java -cp "$RUNNER_TEMP/round-test" com.colosseum.arena.RoundGateTest
+      - name: Check DOM inspector JavaScript syntax
+        run: |
+          mkdir -p "$RUNNER_TEMP/dom-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/dom-test" app/src/probe/java/com/colosseum/arena/DomInspector.java tests/DomInspectorTest.java
+          for mode in false true; do
+            java -cp "$RUNNER_TEMP/dom-test" com.colosseum.arena.DomInspectorTest "$mode" > "$RUNNER_TEMP/dom-test/inspect-$mode.js"
+            node --check "$RUNNER_TEMP/dom-test/inspect-$mode.js"
+          done
       - name: Prepare permanent signing key
         id: signing
         env:
