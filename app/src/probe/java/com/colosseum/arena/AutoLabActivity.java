@@ -50,11 +50,11 @@ public final class AutoLabActivity extends Activity {
  }
  private String html(int who){return "<!doctype html><html><head><meta charset='utf-8'></head><body><div id='state'>"+names[who]+" READY</div><script>function turn(token,n,input){const el=document.getElementById('state');el.textContent='生成中';setTimeout(()=>{const reply='模擬応答 '+(n+1)+' / 受信 '+input.substring(0,60);el.textContent=reply;LabBridge.complete(token,reply);},400);}</script></body></html>";}
  private void begin(){String text=seed.getText().toString().trim();if(text.isEmpty()||!ready[0]||!ready[1]||gate.active())return;previous=text.substring(0,Math.min(1000,text.length()));log.setText("YOU: "+previous+"\n");gate.start(20);update();send();}
- private void send(){if(dead||!gate.issue())return;final int token=gate.epoch(),who=gate.next();status.setText(names[who]+" 応答待ち "+gate.count()+"/20");
-  timeout=()->{if(gate.active()&&gate.epoch()==token)halt("タイムアウト");};main.postDelayed(timeout,10000);
+ private void send(){if(dead||!gate.issue())return;final int token=gate.ticket(),epoch=gate.epoch(),who=gate.next();status.setText(names[who]+" 応答待ち "+gate.count()+"/20");
+  timeout=()->{if(gate.active()&&gate.epoch()==epoch)halt("タイムアウト");};main.postDelayed(timeout,10000);
   pages[who].evaluateJavascript("turn("+token+","+gate.count()+","+JSONObject.quote(previous)+")",null);
  }
- private void received(int who,int token,String text){if(dead||text==null||text.length()>4000||!gate.accept(token,who))return;if(timeout!=null)main.removeCallbacks(timeout);previous=text;log.append(names[who]+" [模擬] "+text+"\n");scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));update();if(gate.active())main.postDelayed(()->{if(!dead&&token==gate.epoch())send();},200);else status.setText("PASS: 20/20 発言（10往復）");
+ private void received(int who,int token,String text){if(dead||text==null||text.length()>4000||!gate.accept(token,who))return;if(timeout!=null)main.removeCallbacks(timeout);final int epoch=gate.epoch();previous=text;log.append(names[who]+" [模擬] "+text+"\n");scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));update();if(gate.active())main.postDelayed(()->{if(!dead&&epoch==gate.epoch())send();},200);else status.setText("PASS: 20/20 発言（10往復）");
  }
  private void update(){if(dead)return;start.setEnabled(ready[0]&&ready[1]&&!gate.active());stop.setEnabled(gate.active());if(!gate.active()&&gate.count()==0)status.setText(ready[0]&&ready[1]?"READY":"初期化中");}
  private void halt(String why){gate.stop();main.removeCallbacksAndMessages(null);update();status.setText(why+" / "+gate.count()+"/20");}
