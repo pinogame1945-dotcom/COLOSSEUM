@@ -1441,6 +1441,7 @@ public final class BrowserActivity extends Activity {
     for(String k:new String[]{"imageCount","rootBlocked","rootAlerts","pageBlocked","previewWidth","previewHeight"})if(j.has(k))detail+=" "+k+"="+j.optInt(k,-1);
     for(String k:new String[]{"filenameMatched","previewLoaded","composerPresent","composerBusy"})if(j.has(k))detail+=" "+k+"="+j.optBoolean(k);
     if(j.has("previewKind"))detail+=" previewKind="+safe(j.optString("previewKind"));
+    if(j.has("fileMatch"))detail+=" fileMatch="+safe(j.optString("fileMatch"));
    }catch(RuntimeException ignored){}
    record("JS END #"+id+" "+(now()-start)+"ms "+detail);
   }
