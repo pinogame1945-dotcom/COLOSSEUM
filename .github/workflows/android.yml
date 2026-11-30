@@ -41,11 +41,50 @@ jobs:
           test -x "$sdk/build-tools/35.0.0/aapt2"
           java -version
           gradle --version
-      - name: Build debug APK
+      - name: Test round controller (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/round-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/round-test" app/src/probe/java/com/colosseum/arena/RoundGate.java tests/RoundGateTest.java
+          java -cp "$RUNNER_TEMP/round-test" com.colosseum.arena.RoundGateTest
+      - name: Prepare permanent signing key
+        id: signing
+        env:
+          SIGN_BUNDLE: ${{ secrets.COLOSSEUM_SIGNING_BUNDLE }}
+        run: |
+          if [[ -z "$SIGN_BUNDLE" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secret missing. Compile only; no installable artifact will be published."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import os, json, base64, pathlib
+          bundle = json.loads(os.environ["SIGN_BUNDLE"])
+          password = bundle["password"]
+          if not password or "\n" in password or "\r" in password:
+              raise ValueError("Invalid signing password")
+          print("::add-mask::" + password)
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "colosseum-signing.p12"
+          path.write_bytes(base64.b64decode(bundle["keystore_b64"], validate=True))
+          path.chmod(0o600)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("COLOSSEUM_SIGN_STORE=" + str(path) + "\n")
+              f.write("COLOSSEUM_SIGN_PASSWORD=" + password + "\n")
+          PY
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Compile and build
         run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify fixed certificate
+        if: steps.signing.outputs.ready == 'true'
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/cert.txt"
+          grep -i '426e95200113c85b68cbef6feaa8942d74830bfade4f33714bbf00da8585e2a2' "$RUNNER_TEMP/cert.txt"
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: COLOSSEUM-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 3
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/colosseum-signing.p12"

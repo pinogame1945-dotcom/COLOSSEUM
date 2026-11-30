@@ -2,7 +2,18 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.colosseum.arena'
  compileSdk 35
- defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 3; versionName '0.3.0-arena' }
+ defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 4; versionName '0.4.0-auto-lab' }
+ if (System.getenv('COLOSSEUM_SIGN_STORE')) {
+  signingConfigs {
+   debug {
+    storeFile file(System.getenv('COLOSSEUM_SIGN_STORE'))
+    storePassword System.getenv('COLOSSEUM_SIGN_PASSWORD')
+    keyAlias 'colosseum'
+    keyPassword System.getenv('COLOSSEUM_SIGN_PASSWORD')
+    storeType 'PKCS12'
+   }
+  }
+ }
  sourceSets { main { java.srcDirs = ['src/probe/java'] } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

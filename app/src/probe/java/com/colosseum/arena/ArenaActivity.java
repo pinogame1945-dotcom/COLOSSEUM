@@ -29,6 +29,7 @@ public final class ArenaActivity extends Activity {
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);root.setPadding(dp(12),dp(8),dp(12),dp(8));
   LinearLayout top=new LinearLayout(this);TextView brand=label("COLOSSEUM / ARENA",20,FG);brand.setTypeface(null,Typeface.BOLD);top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
   Button browser=button("BROWSER");top.addView(browser);browser.setOnClickListener(v->finish());root.addView(top);
+  Button auto=button("AUTO LAB / 自動中継試験");root.addView(auto);auto.setOnClickListener(v->startActivity(new Intent(this,AutoLabActivity.class)));
   root.addView(label("YOU  •  ChatGPT  •  モガドール   |   手動中継",12,MUTED));
   LinearLayout tabs=new LinearLayout(this);for(String c:CHANNELS){Button b=button("# "+c);tabs.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{room=c;render();});}root.addView(tabs);
   header=label("",14,BLUE);root.addView(header);
