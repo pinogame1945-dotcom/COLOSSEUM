@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.colosseum.arena'
  compileSdk 35
- defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 4; versionName '0.4.0-auto-lab' }
+ defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 5; versionName '0.5.0-approved-relay' }
  if (System.getenv('COLOSSEUM_SIGN_STORE')) {
   signingConfigs {
    debug {

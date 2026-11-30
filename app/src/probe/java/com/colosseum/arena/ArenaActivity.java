@@ -30,7 +30,7 @@ public final class ArenaActivity extends Activity {
   LinearLayout top=new LinearLayout(this);TextView brand=label("COLOSSEUM / ARENA",20,FG);brand.setTypeface(null,Typeface.BOLD);top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
   Button browser=button("BROWSER");top.addView(browser);browser.setOnClickListener(v->finish());root.addView(top);
   Button auto=button("AUTO LAB / 自動中継試験");root.addView(auto);auto.setOnClickListener(v->startActivity(new Intent(this,AutoLabActivity.class)));
-  root.addView(label("YOU  •  ChatGPT  •  モガドール   |   手動中継",12,MUTED));
+  root.addView(label("YOU  •  ChatGPT  •  モガドール   |   承認中継",12,MUTED));
   LinearLayout tabs=new LinearLayout(this);for(String c:CHANNELS){Button b=button("# "+c);tabs.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{room=c;render();});}root.addView(tabs);
   header=label("",14,BLUE);root.addView(header);
   scroll=new ScrollView(this);messages=new LinearLayout(this);messages.setOrientation(1);scroll.addView(messages);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -42,7 +42,7 @@ public final class ArenaActivity extends Activity {
   Button save=button("記録");actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));save.setOnClickListener(v->record());
   Button g=button("ChatGPTへ");actions.addView(g,new LinearLayout.LayoutParams(0,-2,1));g.setOnClickListener(v->open(0));
   Button m=button("モガドールへ");actions.addView(m,new LinearLayout.LayoutParams(0,-2,1));m.setOnClickListener(v->open(1));root.addView(actions);
-  root.addView(label("記録は端末内のみ。各AIへの送信はブラウザで手動。発言をタップするとコピーできます。",11,MUTED));
+  root.addView(label("記録は端末内のみ。ブラウザの承認中継は #debate に記録されます。発言タップでコピー。",11,MUTED));
   setContentView(root);
   if(state!=null){draft.setText(state.getString("draft",""));authors.setSelection(Math.max(0,Math.min(2,state.getInt("author",0))));}
   render();
@@ -65,7 +65,7 @@ public final class ArenaActivity extends Activity {
    JSONObject entry=a.optJSONObject(i);if(entry==null)continue;
    String author=entry.optString("author"),body=entry.optString("body");
    LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setBackgroundColor(CARD);card.setPadding(dp(7),dp(3),dp(7),dp(3));
-   TextView name=label(author+"  /  手動記録",12,"YOU".equals(author)?FG:BLUE);name.setTypeface(null,Typeface.BOLD);card.addView(name);
+   TextView name=label(author+"  /  "+entry.optString("mode","手動記録"),12,"YOU".equals(author)?FG:BLUE);name.setTypeface(null,Typeface.BOLD);card.addView(name);
    TextView content=label(body,16,FG);card.addView(content);
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(4),0,dp(4));messages.addView(card,p);
    View.OnClickListener copy=v->copy(body);card.setOnClickListener(copy);content.setOnClickListener(copy);

@@ -9,6 +9,7 @@ import android.view.*;
 import android.webkit.*;
 import android.widget.*;
 import java.util.ArrayList;
+import org.json.*;
 
 public final class BrowserActivity extends Activity {
  private static final String[] NAMES={"ChatGPT","Muse","Gemini"};
@@ -19,7 +20,7 @@ public final class BrowserActivity extends Activity {
  private FrameLayout frame;
  private TextView status, report;
  private int selected=0;
- private boolean clearing=false;
+ private boolean clearing=false, relaying=false;
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);
   getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
@@ -37,7 +38,9 @@ public final class BrowserActivity extends Activity {
   LinearLayout nav=new LinearLayout(this);
   button(nav,"戻る",()->back());button(nav,"再読込",()->current().reload());
   button(nav,"ホーム",()->current().loadUrl(HOMES[selected]));button(nav,"外部",()->external());
-  root.addView(nav);frame=new FrameLayout(this);root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
+  root.addView(nav);
+  LinearLayout relayRow=new LinearLayout(this);button(relayRow,"発言を承認中継",()->requestRelay(false));root.addView(relayRow);
+  frame=new FrameLayout(this);root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   report=label("",12);root.addView(report);
   LinearLayout bottom=new LinearLayout(this);
   button(bottom,"判定記録",()->mark());button(bottom,"全判定",()->summary());button(bottom,"初期化",()->reset());
@@ -75,6 +78,70 @@ public final class BrowserActivity extends Activity {
   });
   return w;
  }
+ 
+ private boolean relayOrigin(int tab,String url){
+  if(tab<0||tab>1||url==null)return false;
+  Uri u=Uri.parse(url);String h=u.getHost();if(!"https".equalsIgnoreCase(u.getScheme())||h==null||u.getPort()!=-1&&u.getPort()!=443)return false;
+  h=h.toLowerCase(java.util.Locale.ROOT);return tab==0?h.equals("chatgpt.com")||h.equals("www.chatgpt.com"):h.equals("muse.ai")||h.endsWith(".muse.ai");
+ }
+ @Override public void onActionModeStarted(ActionMode mode){
+  super.onActionModeStarted(mode);
+  if(!clearing&&selected<2&&frame!=null&&!tabs.get(selected).isEmpty()){
+   mode.getMenu().add("AIへ中継").setOnMenuItemClickListener(item->{requestRelay(true);return true;});
+  }
+ }
+ private void requestRelay(boolean selectedOnly){
+  if(relaying||clearing||selected>1)return;
+  final int from=selected,to=1-from;final WebView src=current();
+  if(!relayOrigin(from,src.getUrl())){tell("公式チャット画面で使用してください");return;}
+  if(tabs.get(to).isEmpty()||!relayOrigin(to,tabs.get(to).get(tabs.get(to).size()-1).getUrl())){
+   tell("先に両方のAIでチャット画面を開いてください");return;
+  }
+  final WebView dest=tabs.get(to).get(tabs.get(to).size()-1);
+  relaying=true;
+  src.evaluateJavascript(RelayScripts.read(from,selectedOnly),value->{
+   if(isFinishing()||isDestroyed())return;
+   if(clearing||selected!=from||!top(from,src)||!relayOrigin(from,src.getUrl())){relaying=false;return;}
+   JSONObject result=relayResult(value);String body=result.optString("text");
+   if(!"ok".equals(result.optString("status"))||body.trim().isEmpty()||body.length()>16000){
+    relaying=false;tell("回答を特定できません。文章を長押し選択し、AIへ中継を押してください。");return;
+   }
+   ScrollView preview=new ScrollView(this);TextView content=label(body,16);content.setTextIsSelectable(true);preview.addView(content);
+   new AlertDialog.Builder(this).setTitle(NAMES[from]+" → "+NAMES[to]+" / 1件だけ中継")
+    .setView(preview).setNegativeButton("取消",(d,i)->relaying=false)
+    .setPositiveButton("承認して送信",(d,i)->deliver(from,to,src,dest,body))
+    .setNeutralButton("入力のみ",(d,i)->deliver(from,to,src,dest,body,false))
+    .setOnCancelListener(d->relaying=false).show();
+  });
+ }
+ private JSONObject relayResult(String value){
+  try {Object o=new JSONTokener(value==null?"null":value).nextValue();if(o instanceof JSONObject)return (JSONObject)o;if(o instanceof String)return new JSONObject((String)o);}catch(Exception ignored){}
+  return new JSONObject();
+ }
+ private void deliver(int from,int to,WebView src,WebView dest,String body){deliver(from,to,src,dest,body,true);}
+ private void deliver(int from,int to,WebView src,WebView dest,String body,boolean send){
+  if(clearing||!top(from,src)||!top(to,dest)||!relayOrigin(from,src.getUrl())||!relayOrigin(to,dest.getUrl())){relaying=false;tell("画面が変わったため中止");return;}
+  select(to);
+  dest.evaluateJavascript(RelayScripts.write(to,body,send),value->{
+   if(isFinishing()||isDestroyed())return;
+   relaying=false;
+   JSONObject result=relayResult(value);String state=result.optString("status");
+   if("sent_click".equals(state)){recordRelay(from,body,"承認中継・送信操作");tell("送信ボタンを押しました。相手画面で結果を確認してください。");}
+   else if("filled".equals(state)){recordRelay(from,body,"承認中継・入力済み");tell("入力済み。相手画面から送信できます。");}
+   else if("manual_send".equals(state)){recordRelay(from,body,"承認中継・入力済み");tell("入力済み。送信ボタンを一意に特定できないため手動送信してください。");}
+   else if("draft_exists".equals(state))tell("入力途中の文章があるため中止しました。");
+   else tell("中継できませんでした。入力欄を確認してください。再送は自動で行いません。");
+  });
+ }
+ private void recordRelay(int from,String body,String mode){
+  try{
+   android.content.SharedPreferences p=getSharedPreferences("arena_v3",MODE_PRIVATE);JSONObject rooms=new JSONObject(p.getString("rooms","{}"));JSONArray a=rooms.optJSONArray("debate");if(a==null)a=new JSONArray();
+   a.put(new JSONObject().put("author",from==0?"ChatGPT":"モガドール").put("body",body).put("mode",mode).put("time",System.currentTimeMillis()));
+   while(a.length()>200)a.remove(0);rooms.put("debate",a);p.edit().putString("rooms",rooms.toString()).apply();
+  }catch(JSONException e){tell("ARENA履歴への保存に失敗");}
+ }
+ private void tell(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
+
  private void detach(WebView v){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
  private void closePopup(int tab,WebView v){ArrayList<WebView> s=tabs.get(tab);if(s.size()<=1||s.get(0)==v||!s.remove(v))return;detach(v);v.destroy();if(tab==selected)attach();}
  private void select(int n){if(clearing)return;selected=n;if(tabs.get(n).isEmpty()){WebView w=create(n);tabs.get(n).add(w);w.loadUrl(HOMES[n]);}attach();}
