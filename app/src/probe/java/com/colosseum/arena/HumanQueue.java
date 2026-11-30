@@ -3,6 +3,7 @@ package com.colosseum.arena;
 final class HumanQueue{
  private String text="";private int original=-1,position=0;private int[] order=new int[0];
  boolean pending(){return position<order.length;}
+ boolean untouched(){return pending()&&position==0;}
  String text(){return text;}
  int next(){return pending()?order[position]:-1;}
  int target(){return original;}
