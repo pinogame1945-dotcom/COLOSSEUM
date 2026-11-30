@@ -20,7 +20,7 @@ final class RelayScripts {
     const e=imgs[0],src=e.getAttribute('src')||'';
     const kind=src.startsWith('data:')?'data':src.startsWith('blob:')?'blob':'other';
     const rect=e.getBoundingClientRect();
-    if(kind!==(tab===0?'data':'blob')||!e.complete||e.naturalWidth<=0||rect.width<24||rect.height<24)return {imageState:'not_ready',...diag,previewKind:kind,previewLoaded:!!e.complete,previewWidth:Math.round(rect.width),previewHeight:Math.round(rect.height)};
+    if((kind!=='data'&&kind!=='blob')||!e.complete||e.naturalWidth<=0||rect.width<24||rect.height<24)return {imageState:'not_ready',...diag,previewKind:kind,previewLoaded:!!e.complete,previewWidth:Math.round(rect.width),previewHeight:Math.round(rect.height)};
     return {imageState:'preview_ready',...diag,previewKind:kind,previewLoaded:!!e.complete,previewWidth:Math.round(rect.width),previewHeight:Math.round(rect.height)};
    };
   """;
@@ -117,7 +117,7 @@ final class RelayScripts {
    if(op==='preview'){
     const generating=busy();
     if(!scope||generating)return {status:'composer_unavailable',composerPresent:!!scope,composerBusy:generating};
-    return {status:'ok',composerPresent:true,composerBusy:false,...fileGate(scope,tab,name,mime.startsWith('image/'))};
+    return {status:'ok',composerPresent:true,composerBusy:false,...fileGate(scope,tab,name,mime.toLowerCase().startsWith('image/'))};
    }
    if(!scope||busy())return {status:'composer_unavailable'};
    const editors=list(scope,editorSelector).filter(usable);
@@ -137,7 +137,7 @@ final class RelayScripts {
    }
    if(choices.length!==1||!choices[0].isConnected)return {status:'input_ambiguous'};
    if(typeof File!=='function'||typeof DataTransfer!=='function')return {status:'api_unavailable'};
-   if(op==='init'){if(window[key])return {status:'transfer_exists'};window[key]={url:expected,parts:[],size:0};return {status:'direct_ready'};}
+   if(op==='init'){if(window[key])return {status:'transfer_exists'};window[key]={url:expected,parts:[],size:0};return {status:'direct_ready',composerPresent:true,scopeSource,...fileGate(scope,tab,name,mime.toLowerCase().startsWith('image/'))};}
    if(op!=='deliver')return {status:'unknown_op'};
    const state=window[key];if(!state||state.url!==expected||state.size!==size)return {status:'size_mismatch'};
    try{
