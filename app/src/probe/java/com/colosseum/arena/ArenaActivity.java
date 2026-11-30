@@ -23,7 +23,7 @@ public final class ArenaActivity extends Activity {
  private final int BG=0xff15171e, CARD=0xff232733, FG=0xffe8eaf0, MUTED=0xffa0aabd, BLUE=0xff91afff;
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
-  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+  CaptureSettings.apply(this);
   load();
   if(state!=null&&rooms.containsKey(state.getString("room")))room=state.getString("room");
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);root.setPadding(dp(12),dp(8),dp(12),dp(8));

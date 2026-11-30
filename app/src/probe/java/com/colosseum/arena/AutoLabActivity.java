@@ -22,7 +22,7 @@ public final class AutoLabActivity extends Activity {
  private boolean dead;
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
-  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+  CaptureSettings.apply(this);
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(12,12,12,12);root.setBackgroundColor(0xff15171e);
   root.addView(label("COLOSSEUM / AUTO LAB",22));
   root.addView(label("端末内模擬ページ×2。実AIへの通信なし。最大10往復。",13));

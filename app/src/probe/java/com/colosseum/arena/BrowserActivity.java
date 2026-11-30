@@ -26,12 +26,17 @@ public final class BrowserActivity extends Activity {
  private android.app.AlertDialog relayDialog;
  private final android.os.Handler relayHandler=new android.os.Handler(android.os.Looper.getMainLooper());
  private Runnable relayTimeout;
- private Button relayToggle;
+ private Button relayToggle, captureToggle;
+ private PendingDraft pendingDraft;
+ private static final class PendingDraft {
+  final int from,to; final WebView dest; final String url,body,key;
+  PendingDraft(int from,int to,WebView dest,String url,String body,String key){this.from=from;this.to=to;this.dest=dest;this.url=url;this.body=body;this.key=key;}
+ }
  private final String[] lastInspection={"","",""};
  private final ArrayList<ArrayList<String>> inspectionStates=new ArrayList<>();
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);
-  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+  CaptureSettings.apply(this);
   CookieManager.getInstance().setAcceptCookie(true);
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.rgb(22,25,32));
   root.addView(label("COLOSSEUM / BROWSER",20));
@@ -49,6 +54,7 @@ public final class BrowserActivity extends Activity {
   root.addView(nav);
   LinearLayout relayRow=new LinearLayout(this);button(relayRow,"発言を承認中継",()->requestRelay(false));button(relayRow,"DOM解析",()->inspectDom());button(relayRow,"状態記録",()->quickInspection());root.addView(relayRow);
   LinearLayout controlRow=new LinearLayout(this);relayToggle=button(controlRow,"中継 ON",()->toggleRelay());button(controlRow,"STOP",()->stopRelay("手動停止"));button(controlRow,"中継ログ",()->showRelayLog());button(controlRow,"コピー中継",()->clipboardRelay());root.addView(controlRow);
+  LinearLayout options=new LinearLayout(this);captureToggle=button(options,CaptureSettings.allowed(this)?"撮影許可 ON":"撮影許可 OFF",()->toggleCapture());button(options,"未送信を確認",()->resumePending());root.addView(options);
   frame=new FrameLayout(this);root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   report=label("",12);root.addView(report);
   LinearLayout bottom=new LinearLayout(this);
@@ -161,6 +167,27 @@ public final class BrowserActivity extends Activity {
    mode.getMenu().add("AIへ中継").setOnMenuItemClickListener(item->{requestRelay(true);return true;});
   }
  }
+ private void toggleCapture(){
+  if(CaptureSettings.allowed(this)){CaptureSettings.set(this,false);captureToggle.setText("撮影許可 OFF");return;}
+  new AlertDialog.Builder(this).setTitle("画面撮影を許可")
+   .setMessage("会話やログイン画面がスクリーンショット・画面録画に含まれる可能性があります。共有前に確認してください。")
+   .setNegativeButton("取消",null).setPositiveButton("許可",(d,i)->{CaptureSettings.set(this,true);captureToggle.setText("撮影許可 ON");}).show();
+ }
+ private void resumePending(){
+  if(relaying||clearing||inspecting||!relayGuard.enabled())return;
+  final PendingDraft p=pendingDraft;
+  if(p==null){tell("確認できる未送信の中継はありません");return;}
+  if(!top(p.to,p.dest)||!p.url.equals(p.dest.getUrl())){pendingDraft=null;tell("宛先が変わったため未送信情報を破棄");return;}
+  new AlertDialog.Builder(this).setTitle("未送信の文章を確認")
+   .setMessage("宛先: "+NAMES[p.to]+"\n"+p.body+"\n\n入力欄の内容が一致するときだけ、改めて1件の送信を試みます。既に手動送信した場合は破棄してください。")
+   .setNeutralButton("破棄",(d,i)->{if(pendingDraft==p)pendingDraft=null;logRelay("pending discarded");})
+   .setNegativeButton("取消",null)
+   .setPositiveButton("送信を承認",(d,i)->{
+    if(pendingDraft!=p||!top(p.to,p.dest)||!p.url.equals(p.dest.getUrl()))return;
+    long ticket=relayGuard.start();if(ticket<0)return;relaying=true;select(p.to);armRelayTimeout(ticket,"send");
+    relayHandler.postDelayed(()->checkPrepared(ticket,p,0),250);
+   }).show();
+ }
  private void clipboardRelay(){
   if(relaying||clearing||inspecting||selected>1||!relayGuard.enabled())return;
   final int from=selected,to=1-from;final WebView src=current();
@@ -246,24 +273,71 @@ public final class BrowserActivity extends Activity {
   relayHandler.postDelayed(()->{
   if(!relayGuard.valid(ticket))return;
   if(clearing||selected!=to||!top(to,dest)||!targetUrl.equals(dest.getUrl())){relayGuard.releaseBeforeMutation(ticket,key,"origin");stopRelay("target changed before write");return;}
-  dest.evaluateJavascript(RelayScripts.write(to,body,send),value->{
+  dest.evaluateJavascript(RelayScripts.write(to,body,false),value->{
    if(isFinishing()||isDestroyed()||!relayGuard.valid(ticket))return;
    disarmRelayTimeout();
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
    boolean released=relayGuard.releaseBeforeMutation(ticket,key,state);
-   String counts=result.has("count")?" / candidates="+result.optInt("count")+" scopes="+result.optInt("scopes",-1)+" matching="+result.optInt("matching",-1):"";
-   stopRelay("write "+state+" / "+body.length()+" chars"+counts+(released?" / retry_allowed":""));
-   if(!top(to,dest)||!targetUrl.equals(dest.getUrl())){tell("画面が変わりました。送信状態は手動確認してください。");return;}
-   if("sent_click".equals(state)||"filled".equals(state)||"manual_send".equals(state)){
-    final boolean clicked="sent_click".equals(state);
-    new AlertDialog.Builder(this).setTitle(clicked?"送信操作を実行（未確認）":"入力済み（未送信）")
-     .setMessage(clicked?"相手画面で送信を確認してください。":"内容を確認して画面から手動送信してください。")
-     .setNegativeButton("閉じる",null)
-     .setPositiveButton("操作履歴を記録",(d,i)->recordRelay(from,body,clicked?"送信操作・配送未確認":"入力済み・未送信")).show();
-   }else if("draft_exists".equals(state))tell("入力途中の文章を保護しました。");
-   else tell("中継失敗: "+state+(released?" / 手動再試行可能":" / 自動再試行なし。"));
+   logRelay("fill "+state+" / "+body.length()+" chars"+relayCounts(result)+(released?" / retry_allowed":""));
+   if(!sameTarget(to,dest,targetUrl)){stopRelay("target changed after fill");tell("画面が変わりました。入力状態を確認してください。");return;}
+   if("filled".equals(state)){
+    final PendingDraft p=new PendingDraft(from,to,dest,targetUrl,body,key);
+    pendingDraft=p;
+    if(send){armRelayTimeout(ticket,"send");relayHandler.postDelayed(()->checkPrepared(ticket,p,0),350);}
+    else finishPending(p,"入力のみ");
+   }else{
+    stopRelay("fill ended "+state);
+    tell("中継失敗: "+state+(released?" / 手動再試行可能":" / 画面を確認"));
+   }
   });
   },250);
+ }
+ private boolean sameTarget(int tab,WebView dest,String url){
+  return !clearing&&!isFinishing()&&!isDestroyed()&&selected==tab&&top(tab,dest)&&url.equals(dest.getUrl())&&relayOrigin(tab,dest.getUrl());
+ }
+ private String relayCounts(JSONObject r){
+  return r.has("count")?" / candidates="+r.optInt("count")+" enabled="+r.optInt("enabled",-1)+" scopes="+r.optInt("scopes",-1)+" matching="+r.optInt("matching",-1):"";
+ }
+ private void checkPrepared(long ticket,PendingDraft p,int attempt){
+  if(!relayGuard.valid(ticket))return;
+  if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed before send");return;}
+  p.dest.evaluateJavascript(RelayScripts.sendPrepared(p.to,p.body,false),value->{
+   if(!relayGuard.valid(ticket)||isFinishing()||isDestroyed())return;
+   if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed during check");return;}
+   JSONObject result=relayResult(value);String state=result.optString("status","no_result");
+   logRelay("send check "+(attempt+1)+" / "+state+relayCounts(result));
+   if("send_wait".equals(state)&&attempt<7){
+    relayHandler.postDelayed(()->checkPrepared(ticket,p,attempt+1),300);
+   }else if("send_ready".equals(state)){
+    // Clear resumable state before dispatch: after a possible click, never retry.
+    pendingDraft=null;
+    p.dest.evaluateJavascript(RelayScripts.sendPrepared(p.to,p.body,true),clicked->{
+     if(!relayGuard.valid(ticket)||isFinishing()||isDestroyed())return;
+     JSONObject sent=relayResult(clicked);String status=sent.optString("status","no_result");
+     logRelay("send "+status+relayCounts(sent));
+     if("sent_click".equals(status)){
+      stopRelay("送信操作完了（未確認）");
+      if(sameTarget(p.to,p.dest,p.url))showRelayOutcome(p,true);
+      else tell("送信操作実行。宛先画面で結果を確認してください。");
+     }else if("send_wait".equals(status)||"send_ambiguous".equals(status)||"draft_changed".equals(status)||"composer_missing".equals(status)||"composer_ambiguous".equals(status)||"generating".equals(status)||"origin".equals(status)){
+      pendingDraft=p;finishPending(p,status);
+     }else{stopRelay("送信状態不明");tell("送信結果不明。手動確認してください。再送しません。");}
+    });
+   }else{
+    finishPending(p,state);
+   }
+  });
+ }
+ private void finishPending(PendingDraft p,String reason){
+  stopRelay("未送信 / "+reason);
+  if(sameTarget(p.to,p.dest,p.url))showRelayOutcome(p,false);
+  else tell("未送信。宛先を確認してください。");
+ }
+ private void showRelayOutcome(PendingDraft p,boolean clicked){
+  new AlertDialog.Builder(this).setTitle(clicked?"送信操作を実行（未確認）":"入力済み・未送信")
+   .setMessage(clicked?"宛先で送信結果を確認してください。":"送信ボタンを確認できませんでした。画面で手動送信、または「未送信を確認」から再承認できます。")
+   .setNegativeButton("閉じる",null)
+   .setPositiveButton("履歴を記録",(d,i)->recordRelay(p.from,p.body,clicked?"送信操作・配送未確認":"入力済み・未送信")).show();
  }
  private void recordRelay(int from,String body,String mode){
   try{
@@ -284,7 +358,7 @@ public final class BrowserActivity extends Activity {
  private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
  private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
  private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<3;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
- private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");clearing=true;for(int j=0;j<3;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();for(int j=0;j<3;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
+ private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<3;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();for(int j=0;j<3;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
  private void destroyViews(boolean clear){frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);

@@ -78,11 +78,25 @@ final class RelayScripts {
     setter.call(el,body);el.dispatchEvent(new Event('input',{bubbles:true}));
    }
    if(!el.isConnected||val()!==norm(body))return {status:'verify_failed'};
-   if(!send)return {status:'filled'};
-   const candidates=list(scope,'button').filter(e=>usable(e)&&/^(send|send message|送信|メッセージを送信)$/i.test(label(e)));
-   if(candidates.length!==1)return {status:'manual_send',count:candidates.length};
-   candidates[0].click();
-   return {status:'sent_click'};
+   return {status:'filled'};
+   """+"})()";
+ }
+ // One check per invocation; Java owns the bounded wait and issues at most one click.
+ static String sendPrepared(int tab,String body,boolean click){
+  return prelude(tab)+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
+   if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
+   if(busy())return {status:'generating'};
+   const fields=list(scope,editorSelector).filter(usable);
+   if(fields.length!==1)return {status:'composer_ambiguous',count:fields.length,scopes:scopeCount,matching:matchingCount};
+   const el=fields[0];
+   if(norm(el.isContentEditable?el.innerText:el.value)!==norm(body))return {status:'draft_changed'};
+   const candidates=list(scope,'button').filter(e=>/^(send|send message|送信|メッセージを送信)$/i.test(label(e))||e.getAttribute('data-testid')==='send-button');
+   const enabled=candidates.filter(usable);
+   if(candidates.length>1||enabled.length>1)return {status:'send_ambiguous',count:candidates.length,enabled:enabled.length};
+   if(enabled.length!==1)return {status:'send_wait',count:candidates.length,enabled:enabled.length};
+   if(!click)return {status:'send_ready',count:1,enabled:1};
+   enabled[0].click();
+   return {status:'sent_click',count:1,enabled:1};
    """+"})()";
  }
 }

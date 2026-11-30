@@ -31,3 +31,6 @@ Both services have separate DOM candidates based on the owner's v0.7 test report
 
 ## v0.9 relay fix
 Observed v0.8 ChatGPT-to-Muse send operation succeeded; Muse-to-ChatGPT reached composer_ambiguous. Select rendered composer scopes with a unique usable editor, including the observed ChatGPT composer-markdown marker; allow 250 ms after tab attach for layout. Log candidate/scope counts. Release duplicate reservations only for explicit pre-mutation failure statuses; uncertain mutations and send clicks remain protected. Retry remains manual, no unattended relay. Actual device behavior still requires verification.
+
+## v0.10 two-phase approved relay
+Fill and verify first, then check the prepared draft and send-control state separately. Bounded checks (8, 300 ms apart after an initial 350 ms) are part of the single approved operation; no new response capture or unattended loop. Revalidate draft, origin and target before click. Only one click dispatch per approval, no retry after unknown delivery. A known unsent prepared draft can be reviewed and explicitly re-approved using 未送信を確認; state is in memory. Log stages and candidate/enabled counts without message bodies. Optional screenshot permission defaults OFF and applies across browser, ARENA and AUTO LAB. Keep existing signature, app ID, local history. CI validates generated JS syntax; device tests required.
