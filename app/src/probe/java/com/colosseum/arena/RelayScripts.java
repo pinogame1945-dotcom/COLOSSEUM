@@ -1,7 +1,7 @@
 package com.colosseum.arena;
 import org.json.JSONObject;
 
-/** Single explicitly approved operation only. No background or recurring relay. */
+/** Approved relay scripts; autoRead is used only in an explicitly started bounded live test. */
 final class RelayScripts {
  private static String origin(int tab){
   return tab==0?"(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com')":"(location.hostname==='muse.ai'||location.hostname.endsWith('.muse.ai'))";
@@ -24,12 +24,14 @@ final class RelayScripts {
    const busy=()=>Boolean(scope&&list(scope,'button').some(stopping));
    """;
  }
- static String read(int tab,boolean selectedOnly){
-  return prelude(tab)+"const selectedOnly="+selectedOnly+";"+"""
+ static String read(int tab,boolean selectedOnly){return readMode(tab,selectedOnly,false);}
+ static String autoRead(int tab){return readMode(tab,false,true);}
+ private static String readMode(int tab,boolean selectedOnly,boolean auto){
+  return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const chosen=String(window.getSelection()||'').trim();
-   if(chosen)return {status:'ok',text:chosen,kind:'selection'};
+   if(!auto&&chosen)return {status:'ok',text:chosen,kind:'selection'};
    if(selectedOnly)return {status:'selection_required'};
    """+(tab==0?"""
    const turns=list(document,'[data-virtualized-turn]');
@@ -40,8 +42,10 @@ final class RelayScripts {
    const state=last.querySelector('[data-talvt-turn-state]');
    if(!state||state.getAttribute('data-talvt-turn-state')!=='complete')return {status:'turn_not_complete'};
    const text=norm(bodies[0].innerText);
+   const users=list(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]'));
+   const user=users.length===1?norm(users[0].innerText):'';
    const marker=bodies[0].querySelector('[data-chatgpt-selection-message-id]');
-   return text?{status:'ok',text,kind:'candidate',id:marker?.getAttribute('data-chatgpt-selection-message-id')||''}:{status:'no_reply'};
+   return text?{status:'ok',text,kind:'candidate',id:marker?.getAttribute('data-chatgpt-selection-message-id')||'',user}:{status:'no_reply'};
    """:"""
    const logs=list(document,'[role="log"]');
    if(logs.length!==1)return {status:'log_ambiguous'};
@@ -55,7 +59,9 @@ final class RelayScripts {
    const bodies=list(last,'[data-hatch-assistant-message-body]');
    if(!bodies.length)return {status:'response_missing'};
    const text=norm(bodies.map(e=>e.innerText||'').join('\\n\\n'));
-   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||''}:{status:'no_reply'};
+   const previous=items[items.length-2];
+   const user=previous?.getAttribute('data-message-role')==='user'?norm(previous.innerText):'';
+   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user}:{status:'no_reply'};
    """)+"})()";
  }
  static String write(int tab,String body,boolean send){
