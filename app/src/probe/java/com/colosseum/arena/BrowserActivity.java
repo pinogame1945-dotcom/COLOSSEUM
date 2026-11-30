@@ -12,11 +12,11 @@ import java.util.ArrayList;
 import org.json.*;
 
 public final class BrowserActivity extends Activity {
- private static final String[] NAMES={"ChatGPT","Muse","Gemini"};
- private static final String[] HOMES={"https://chatgpt.com/","https://muse.ai/","https://gemini.google.com/"};
+ private static final String[] NAMES={"ChatGPT","Muse","Gemini","Grok"};
+ private static final String[] HOMES={"https://chatgpt.com/","https://muse.ai/","https://gemini.google.com/","https://grok.com/"};
  private final ArrayList<ArrayList<WebView>> tabs=new ArrayList<>();
- private final String[] states={"未読込","未読込","未読込"}, results={"未判定","未判定","未判定"};
- private final Button[] buttons=new Button[3];
+ private final String[] states=new String[NAMES.length], results=new String[NAMES.length];
+ private final Button[] buttons=new Button[NAMES.length];
  private FrameLayout frame;
  private TextView status, report;
  private int selected=0;
@@ -59,22 +59,23 @@ public final class BrowserActivity extends Activity {
  private boolean loadingRoom=false;
  private final String[] wanted={"",""};
  private String arenaRenderedKey="";
- private final String[] restored={"","",""};
+ private final String[] restored=new String[NAMES.length];
  private static final class PendingDraft {
   final int from,to; final WebView dest; final String url,body,key;
   PendingDraft(int from,int to,WebView dest,String url,String body,String key){this.from=from;this.to=to;this.dest=dest;this.url=url;this.body=body;this.key=key;}
  }
- private final String[] lastInspection={"","",""};
+ private final String[] lastInspection=new String[NAMES.length];
  private final ArrayList<ArrayList<String>> inspectionStates=new ArrayList<>();
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);
+  java.util.Arrays.fill(states,"未読込");java.util.Arrays.fill(results,"未判定");java.util.Arrays.fill(restored,"");java.util.Arrays.fill(lastInspection,"");
   CaptureSettings.apply(this);
   CookieManager.getInstance().setAcceptCookie(true);
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.rgb(22,25,32));
   root.addView(label("COLOSSEUM / BROWSER",20));
   LinearLayout arenaRow=new LinearLayout(this);button(arenaRow,"ARENA / 三者チャット",()->showArena(true));root.addView(arenaRow);
   LinearLayout row=new LinearLayout(this);
-  for(int i=0;i<3;i++){
+  for(int i=0;i<NAMES.length;i++){
    final int n=i;tabs.add(new ArrayList<>());inspectionStates.add(new ArrayList<>());
    buttons[i]=button(row,NAMES[i],()->select(n));
    results[i]=getPreferences(MODE_PRIVATE).getString("result"+i,"未判定");
@@ -96,10 +97,10 @@ public final class BrowserActivity extends Activity {
   root.addView(bottom);
   shell=new FrameLayout(this);shell.addView(root,new FrameLayout.LayoutParams(-1,-1));buildArena();setContentView(shell);
   loadCatalog();
-  for(int i=0;i<3;i++)restored[i]=ThreadLocation.safe(i,getPreferences(MODE_PRIVATE).getString("thread"+i,""));
+  for(int i=0;i<NAMES.length;i++)restored[i]=ThreadLocation.safe(i,getPreferences(MODE_PRIVATE).getString("thread"+i,""));
   JSONObject room=findRoom(roomId);if(room!=null){restored[0]=room.optString("gpt");restored[1]=room.optString("muse");if(!restored[0].isEmpty()&&!restored[1].isEmpty()){loadingRoom=true;wanted[0]=restored[0];wanted[1]=restored[1];}}
-  for(int i=0;i<3;i++)if(!restored[i].isEmpty())ensureTab(i);
-  select(Math.max(0,Math.min(2,getPreferences(MODE_PRIVATE).getInt("selected",0))));
+  for(int i=0;i<NAMES.length;i++)if(!restored[i].isEmpty())ensureTab(i);
+  select(Math.max(0,Math.min(NAMES.length-1,getPreferences(MODE_PRIVATE).getInt("selected",0))));
   showArena(getPreferences(MODE_PRIVATE).getBoolean("arena_open",false));
  }
  private TextView label(String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setPadding(12,5,12,5);return t;}
@@ -206,7 +207,7 @@ public final class BrowserActivity extends Activity {
    history.add(stamp+" / "+(tap?"TAP":quick?"QUICK":includeText?"TEXT":"STRUCTURE")+" / "+r.optString("summary"));
    while(history.size()>6)history.remove(0);
    if(quick){tell(NAMES[tab]+" 状態記録 "+history.size()+"/6");return;}
-   String reportText="COLOSSEUM DOM INSPECTOR v0.17 / "+NAMES[tab]+"\n"+r.optString("report");
+   String reportText="COLOSSEUM DOM INSPECTOR v0.20 / "+NAMES[tab]+"\n"+r.optString("report");
    lastInspection[tab]=reportText;
    try{showInspection(tab);}catch(RuntimeException e){logRelay("DOM レポート表示失敗 "+e.getClass().getSimpleName());tell("解析結果の表示失敗: "+e.getClass().getSimpleName());}
   });
@@ -229,9 +230,9 @@ public final class BrowserActivity extends Activity {
   new AlertDialog.Builder(this).setTitle(NAMES[tab]+" / DOM構造")
    .setView(sc).setPositiveButton("閉じる",null)
    .setNeutralButton("今回をコピー",(d,i)->copyInspection(reportText))
-   .setNegativeButton("両AIをコピー",(d,i)->{
+   .setNegativeButton("全解析をコピー",(d,i)->{
     StringBuilder combined=new StringBuilder();
-    for(int j=0;j<2;j++)if(!lastInspection[j].isEmpty()||!inspectionStates.get(j).isEmpty())combined.append(inspectionReport(j)).append("\n\n");
+    for(int j=0;j<NAMES.length;j++)if(!lastInspection[j].isEmpty()||!inspectionStates.get(j).isEmpty())combined.append(inspectionReport(j)).append("\n\n");
     if(combined.length()==0)tell("解析結果がありません");else copyInspection(combined.toString());
    }).show();
  }
@@ -268,7 +269,8 @@ public final class BrowserActivity extends Activity {
    }).show();
  }
  private void clipboardRelay(){
-  if(live!=null||relaying||clearing||inspecting||selected>1||!relayGuard.enabled())return;
+  if(selected>1){tell(NAMES[selected]+" は手動検証専用です");return;}
+  if(live!=null||relaying||clearing||inspecting||!relayGuard.enabled())return;
   if(pendingDraft!=null){tell("未送信の中継があります。「未送信を確認」で処理してください。");return;}
   final int from=selected,to=1-from;final WebView src=current();
   if(tabs.get(to).isEmpty()||!relayOrigin(from,src.getUrl())){tell("両方のAI画面を開いてください");return;}
@@ -310,7 +312,8 @@ public final class BrowserActivity extends Activity {
  }
  private void disarmRelayTimeout(){if(relayTimeout!=null){relayHandler.removeCallbacks(relayTimeout);relayTimeout=null;}}
  private void requestRelay(boolean selectedOnly){
-  if(relaying||clearing||inspecting||selected>1||!relayGuard.enabled())return;
+  if(selected>1){tell(NAMES[selected]+" は手動検証専用です");return;}
+  if(relaying||clearing||inspecting||!relayGuard.enabled())return;
   if(pendingDraft!=null){tell("未送信の中継があります。「未送信を確認」で処理してください。");return;}
   final int from=selected,to=1-from;final WebView src=current();
   if(!relayOrigin(from,src.getUrl())){tell("公式チャット画面で使用してください");return;}
@@ -1014,13 +1017,13 @@ public final class BrowserActivity extends Activity {
  private void select(int n){if(clearing)return;cancelTapInspection();selected=n;ensureTab(n);if(live==null)getPreferences(MODE_PRIVATE).edit().putInt("selected",n).apply();attach();refreshArena();}
  private void clearExecutionShield(){if(executionShield!=null){View old=executionShield;executionShield=null;detach(old);}}
  private void attach(){frame.removeAllViews();executionShield=null;WebView w=current();detach(w);frame.addView(w,new FrameLayout.LayoutParams(-1,-1));if(live!=null||bootstrap!=null){executionShield=new View(this);executionShield.setClickable(true);executionShield.setContentDescription("実行中・操作停止");frame.addView(executionShield,new FrameLayout.LayoutParams(-1,-1));}refresh();}
- private void refresh(){if(tabs.get(selected).isEmpty())return;for(int i=0;i<3;i++)buttons[i].setEnabled(i!=selected);String url=current().getUrl();String host=url==null?"未読込":Uri.parse(url).getHost();status.setText(NAMES[selected]+" | "+host+" | "+states[selected]);report.setText("手動判定: "+results[selected]);}
+ private void refresh(){if(tabs.get(selected).isEmpty())return;for(int i=0;i<NAMES.length;i++)buttons[i].setEnabled(i!=selected);String url=current().getUrl();String host=url==null?"未読込":Uri.parse(url).getHost();status.setText(NAMES[selected]+" | "+host+" | "+states[selected]+(selected>1?" / 手動検証":""));report.setText("手動判定: "+results[selected]);}
  private void back(){WebView w=current();if(w.canGoBack())w.goBack();else if(tabs.get(selected).size()>1)closePopup(selected,w);}
  @Override public void onBackPressed(){if(tapInspector!=null){cancelTapInspection();tell("要素選択を解除しました");return;}if(bootstrap!=null){finishBootstrap("戻る操作");return;}if(arenaOpen){showArena(false);return;}if(live!=null){stopLive("戻る操作");return;}if(clearing)return;if(current().canGoBack()||tabs.get(selected).size()>1)back();else super.onBackPressed();}
  private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
  private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
- private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<3;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
- private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先と三者チャット履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<3;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<3;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
+ private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<NAMES.length;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
+ private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先と三者チャット履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<NAMES.length;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<NAMES.length;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
  private void destroyViews(boolean clear){frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
@@ -1028,6 +1031,6 @@ public final class BrowserActivity extends Activity {
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
  @Override protected void onResume(){super.onResume();activityForeground=true;if(arenaOpen){checkRoomLoaded();refreshArena();}}
- @Override protected void onPause(){activityForeground=false;super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<3;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
+ @Override protected void onPause(){activityForeground=false;super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
  @Override protected void onDestroy(){activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);super.onDestroy();}
 }

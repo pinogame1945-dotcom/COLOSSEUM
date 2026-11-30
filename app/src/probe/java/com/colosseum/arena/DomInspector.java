@@ -57,7 +57,7 @@ final class DomInspector {
 
    // Report only fixed route words, identifier shape, and recognized query names.
    const routeShape=()=>{
-     const known=/^(?:app|chat|chats|c|g|thread|threads|conversation|conversations|side-chat|side-chats|main|home|new|agent|agents|muse|hatch)$/i;
+     const known=/^(?:app|chat|chats|c|g|thread|threads|conversation|conversations|side-chat|side-chats|main|home|new|agent|agents|muse|hatch|history|grok)$/i;
      const shape=s=>known.test(s)?s:/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s)?':uuid':/^[0-9]+$/.test(s)?':numeric':/^[A-Za-z0-9_-]{16,128}$/.test(s)?':opaque-id':':segment';
      const p=location.pathname.split('/').filter(Boolean).map(shape).join('/');
      const allowed=/^(?:threadId|thread_id|conversationId|conversation_id|chatId|chat_id|thread|conversation|chat)$/i;
@@ -111,6 +111,27 @@ final class DomInspector {
    const composerButtons=query('button,[role="button"]').filter(e=>e.closest(controls)||Array.from(e.attributes).some(a=>a.name.startsWith('data-composer-')));
    lines.push('','[composer controls] rendered='+composerButtons.length);
    for(const e of composerButtons.slice(-16))lines.push(path(e,4)+' / '+label(e)+' disabled='+Boolean(e.disabled||e.getAttribute('aria-disabled')==='true'));
+
+   // Unknown chat UIs: structure only, bounded controls near visible input.
+   if(location.hostname==='grok.com'||location.hostname==='www.grok.com'){
+     lines.push('','[Grok probe: visible input surroundings]');
+     for(const e of inputs.filter(screen).slice(0,3)){
+       lines.push('editor: '+path(e,8));
+       let a=e.parentElement;
+       for(let depth=0;a&&depth<7;depth++,a=a.parentElement){
+         const bs=Array.from(a.querySelectorAll('button,[role="button"]')).filter(x=>shown(x)&&screen(x));
+         lines.push('ancestor '+(depth+1)+': '+tag(a)+' controls='+bs.length);
+         if(bs.length>0){
+           for(const x of bs.slice(0,12))lines.push(path(x,5)+' / '+label(x)+' disabled='+Boolean(x.disabled||x.getAttribute('aria-disabled')==='true'));
+           if(bs.length>=2)break;
+         }
+       }
+     }
+     const generic=query('[data-message-id],[data-message-role],[data-role],[data-turn-id],[data-response-id],[data-testid*="message"],[data-testid*="response"],[data-testid*="chat"],article,[role="article"],[role="log"],[aria-live]');
+     lines.push('','[Grok probe: possible conversation structures] rendered='+generic.length+' onScreen='+generic.filter(screen).length);
+     for(const e of generic.slice(-18))lines.push(path(e,6));
+     lines.push('Candidates only; no message content or form values read in structure mode.');
+   }
    const stateSelector='[data-talvt-turn-state],[data-hatch-markdown-streaming],[aria-busy="true"],[data-composer-voice-start],[data-testid="stop-button"],[data-testid="stop-generating-button"],[data-testid="send-button"]';
    const stateEls=query(stateSelector);
    lines.push('','[state markers] rendered='+stateEls.length);
