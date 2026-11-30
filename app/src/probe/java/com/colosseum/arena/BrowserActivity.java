@@ -42,7 +42,8 @@ public final class BrowserActivity extends Activity {
  private EditText arenaDraft;
  private TextView attachmentLabel;
  private AttachmentProbe attachments;
- private int attachmentSequence=-1,attachmentVerified=0;
+ private int attachmentSequence=-1,attachmentVerified=0,attachmentTicket=0;
+ private boolean attachmentAttemptActive=false;
  private final String[] attachmentBaseline={"",""};
  private Spinner arenaTarget;
  private Button arenaPause,arenaStart,arenaSend;
@@ -85,7 +86,7 @@ public final class BrowserActivity extends Activity {
   CaptureSettings.apply(this);
   CookieManager.getInstance().setAcceptCookie(true);
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.rgb(22,25,32));
-  LinearLayout arenaRow=new LinearLayout(this);button(arenaRow,"ARENA / AI共同",()->showArena(true));browserStop=compactButton("STOP","全中継を停止",()->{stopLive("手動停止");stopRelay("手動停止");});arenaRow.addView(browserStop,new LinearLayout.LayoutParams(dp(64),dp(44)));Button menu=compactButton("⋮","ブラウザメニュー",()->{});arenaRow.addView(menu,new LinearLayout.LayoutParams(dp(44),dp(44)));menu.setOnClickListener(v->browserMenu(menu));root.addView(arenaRow);
+  LinearLayout arenaRow=new LinearLayout(this);button(arenaRow,"ARENA / AI共同",()->showArena(true));browserStop=compactButton("STOP","全中継を停止",()->{cancelAttachmentTrial();stopLive("手動停止");stopRelay("手動停止");});arenaRow.addView(browserStop,new LinearLayout.LayoutParams(dp(64),dp(44)));Button menu=compactButton("⋮","ブラウザメニュー",()->{});arenaRow.addView(menu,new LinearLayout.LayoutParams(dp(44),dp(44)));menu.setOnClickListener(v->browserMenu(menu));root.addView(arenaRow);
   LinearLayout row=new LinearLayout(this);
   for(int i=0;i<NAMES.length;i++){
    final int n=i;tabs.add(new ArrayList<>());inspectionStates.add(new ArrayList<>());
@@ -768,7 +769,7 @@ public final class BrowserActivity extends Activity {
   LinearLayout controls=new LinearLayout(this);
   arenaStart=compactButton("▶ START","自動会話開始",()->startLive());controls.addView(arenaStart,new LinearLayout.LayoutParams(0,dp(42),1));
   arenaPause=compactButton("PAUSE","自動会話一時停止・再開",()->{if(live==null)return;live.pauseRequested=!live.pauseRequested;live.update(live.pauseRequested?"一時停止予約":"再開");if(live.atBoundary)live.advance();});controls.addView(arenaPause,new LinearLayout.LayoutParams(0,dp(42),1));
-  Button stop=compactButton("■ STOP","自動会話・新規作成停止",()->{if(bootstrap!=null)finishBootstrap("手動停止");else stopLive("手動停止");});controls.addView(stop,new LinearLayout.LayoutParams(0,dp(42),1));arenaPanel.addView(controls);
+  Button stop=compactButton("■ STOP","自動会話・新規作成停止",()->{if(bootstrap!=null)finishBootstrap("手動停止");else {cancelAttachmentTrial();stopLive("手動停止");}});controls.addView(stop,new LinearLayout.LayoutParams(0,dp(42),1));arenaPanel.addView(controls);
   attachmentLabel=label("",11);attachmentLabel.setVisibility(View.GONE);attachmentLabel.setOnClickListener(v->attachmentMenu());arenaPanel.addView(attachmentLabel);
   LinearLayout compose=new LinearLayout(this);compose.setGravity(Gravity.BOTTOM);
   Button paper=compactButton("＋","添付ファイル",()->attachmentMenu());compose.addView(paper,new LinearLayout.LayoutParams(dp(40),dp(48)));
@@ -866,11 +867,12 @@ public final class BrowserActivity extends Activity {
   if(!attachments.selected()){resetAttachmentSequence();attachments.pick();return;}
   new AlertDialog.Builder(this).setTitle("添付検証 / "+attachments.name()).setItems(new String[]{"ChatGPTを開く","モガドールを開く","別ファイルを選択","添付を解除","両AIへ自動添付（試験）"},(d,i)->{
    if(i==3){attachments.clear();resetAttachmentSequence();refreshArena();return;}if(!attachments.valid()){attachments.clear();resetAttachmentSequence();refreshArena();return;}
-   if(i==2){resetAttachmentSequence();attachments.pick();return;}if(i==4){beginAttachmentSequence();return;}select(i);showArena(false);tell("公式画面の添付ボタンを押して選択済みファイルを渡してください");
+   if(i==2){if(attachmentAttemptActive||attachments.chooserPending()){tell("添付要求を終了してください");return;}resetAttachmentSequence();attachments.pick();return;}if(i==4){beginAttachmentSequence();return;}select(i);showArena(false);tell("公式画面の添付ボタンを押して選択済みファイルを渡してください");
   }).setNegativeButton("閉じる",null).show();
  }
 
- private void resetAttachmentSequence(){attachmentSequence=-1;attachmentVerified=0;java.util.Arrays.fill(attachmentBaseline,"");}
+ private void resetAttachmentSequence(){attachmentTicket++;attachmentAttemptActive=false;attachmentSequence=-1;attachmentVerified=0;java.util.Arrays.fill(attachmentBaseline,"");}
+ private void cancelAttachmentTrial(){if(attachmentSequence<0&&!attachmentAttemptActive&&!attachments.chooserPending())return;resetAttachmentSequence();attachments.clear();refreshArena();tell("添付試験停止。公式画面に残った添付・下書きを確認してください");}
  private boolean attachmentView(int tab,WebView w,String url){
   return tab>=0&&tab<2&&!arenaOpen&&activityForeground&&!isFinishing()&&!isDestroyed()&&selected==tab&&top(tab,w)&&url!=null&&url.equals(w.getUrl())&&relayOrigin(tab,url)&&attachments.valid()&&!inspecting;
  }
@@ -885,35 +887,36 @@ public final class BrowserActivity extends Activity {
    }).show();
  }
  private void tryAttachment(){
-  if(selected>1||arenaOpen||tabs.get(selected).isEmpty()||inspecting||attachments.chooserPending()||!attachments.valid()){tell("停止中の添付先を開いてください");return;}
+  if(selected>1||arenaOpen||tabs.get(selected).isEmpty()||inspecting||attachmentAttemptActive||attachments.chooserPending()||!attachments.valid()){tell("停止中の添付先を開いてください");return;}
   final int tab=selected;final WebView w=current();final String url=w.getUrl();
   if(!attachmentView(tab,w,url)||attachments.handed(tab)||(attachmentSequence>=0&&attachmentSequence!=tab)){tell("添付先不一致または受け渡し済み");return;}
-  final int before=attachments.chooserCount();
+  final int before=attachments.chooserCount(),ticket=++attachmentTicket;attachmentAttemptActive=true;
   final boolean[] done={false};
-  Runnable timeout=()->{if(!done[0]){done[0]=true;attachments.note("AUTO probe timeout");tell("添付試験タイムアウト");}};
+  Runnable timeout=()->{if(!done[0]&&ticket==attachmentTicket){done[0]=true;attachmentAttemptActive=false;attachments.note("AUTO probe timeout");tell("添付試験タイムアウト");}};
   tapHandler.postDelayed(timeout,12000);
   try{trackedEval(tab,w,"ATTACHMENT_BASELINE",AttachmentProbe.script(tab),v->{
-   if(done[0])return;done[0]=true;tapHandler.removeCallbacks(timeout);
-   if(!attachmentView(tab,w,url)||attachments.chooserCount()!=before||attachments.handed(tab))return;
-   JSONObject b=relayResult(v);if(!"ok".equals(b.optString("status"))){tell("添付前の構造確認失敗");return;}
+   if(done[0]||ticket!=attachmentTicket)return;done[0]=true;tapHandler.removeCallbacks(timeout);
+   if(!attachmentView(tab,w,url)||attachments.chooserCount()!=before||attachments.handed(tab)){attachmentAttemptActive=false;return;}
+   JSONObject b=relayResult(v);if(!"ok".equals(b.optString("status"))){attachmentAttemptActive=false;tell("添付前の構造確認失敗");return;}
    attachmentBaseline[tab]=b.toString();
    final boolean[] clickDone={false};
-   Runnable clickTimeout=()->{if(!clickDone[0]){clickDone[0]=true;attachments.note("AUTO click result timeout");tell("添付要求結果不明。画面を確認してください");}};
+   Runnable clickTimeout=()->{if(!clickDone[0]&&ticket==attachmentTicket){clickDone[0]=true;attachmentAttemptActive=false;attachments.note("AUTO click result timeout");tell("添付要求結果不明。画面を確認してください");}};
    tapHandler.postDelayed(clickTimeout,12000);
    try{trackedEval(tab,w,"ATTACHMENT_OPEN",AttachmentProbe.openChooser(tab),value->{
-    if(clickDone[0])return;clickDone[0]=true;tapHandler.removeCallbacks(clickTimeout);
-    if(!attachmentView(tab,w,url))return;
+    if(clickDone[0]||ticket!=attachmentTicket)return;clickDone[0]=true;tapHandler.removeCallbacks(clickTimeout);
+    if(!attachmentView(tab,w,url)){attachmentAttemptActive=false;return;}
     String state=relayResult(value).optString("status","unknown");
     attachments.note("AUTO "+displayName(tab)+" "+state);
-    if(!"chooser_click_requested".equals(state)){tell("添付試験停止: "+state);return;}
+    if(!"chooser_click_requested".equals(state)){attachmentAttemptActive=false;tell("添付試験停止: "+state);return;}
     tapHandler.postDelayed(()->{
+     if(ticket!=attachmentTicket)return;attachmentAttemptActive=false;
      if(attachmentView(tab,w,url)&&attachments.chooserCount()==before){
       attachments.note("AUTO "+displayName(tab)+" no chooser callback");
       tell("自動添付要求が届きません。公式画面の＋を手動で押してください");
      }
     },5000);
-   });}catch(RuntimeException e){clickDone[0]=true;tapHandler.removeCallbacks(clickTimeout);attachments.note("AUTO click exception");tell("添付要求失敗");}
-  });}catch(RuntimeException e){done[0]=true;tapHandler.removeCallbacks(timeout);attachments.note("AUTO baseline exception");tell("添付前解析失敗");}
+   });}catch(RuntimeException e){clickDone[0]=true;attachmentAttemptActive=false;tapHandler.removeCallbacks(clickTimeout);attachments.note("AUTO click exception");tell("添付要求失敗");}
+  });}catch(RuntimeException e){done[0]=true;attachmentAttemptActive=false;tapHandler.removeCallbacks(timeout);attachments.note("AUTO baseline exception");tell("添付前解析失敗");}
  }
  private void confirmAttachmentPreview(){
   if(selected>1||tabs.get(selected).isEmpty()||attachments.chooserPending())return;
@@ -922,8 +925,8 @@ public final class BrowserActivity extends Activity {
   new AlertDialog.Builder(this).setTitle(displayName(tab)+" の添付確認")
    .setMessage("選択したファイルのプレビューがあり、アップロード表示・エラーが消えたことを画面で確認した場合のみ続行してください。これは目視確認であり、投稿・読解の確認ではありません。")
    .setNegativeButton("取消",null).setPositiveButton("確認した",(d,i)->{
-    if(!attachmentView(tab,w,url)||!attachments.handed(tab))return;
-    attachmentVerified|=1<<tab;attachments.note("MANUAL preview confirmed "+displayName(tab));
+    if(!attachmentView(tab,w,url)||!attachments.handed(tab)||(attachmentSequence>=0&&attachmentSequence!=tab))return;
+    attachmentTicket++;attachmentAttemptActive=false;attachmentVerified|=1<<tab;attachments.note("MANUAL preview confirmed "+displayName(tab));
     if(attachmentSequence==0&&tab==0){attachmentSequence=1;select(1);tryAttachment();return;}
     if(attachmentSequence==1&&tab==1)attachmentSequence=-1;
     if(attachmentVerified==3){showArena(true);tell("両AIの添付を目視確認済み。投稿は各公式画面で手動実施してください");}
