@@ -52,8 +52,9 @@ final class DeepSeekScripts{
  static String read(){return run("""
  if(!editor)return {status:'composer_missing'};
  if(icon()==='stop')return {status:'generating'};
- if(icon()!=='send')return {status:'action_unknown'};
- if(!thread||!tail())return {status:'log_ambiguous',reason:'route_or_virtual_tail'};
+ const diag=()=>({diagThread:thread,diagTail:tail(),diagLogs:logs.length,diagGap:scroller?Math.round(scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop):-1,diagActions:actions.length,diagIcon:icon(),diagRows:rows().length,diagReverse:!!(scroller&&log&&(getComputedStyle(scroller).flexDirection==='column-reverse'||getComputedStyle(log).flexDirection==='column-reverse'))});
+ if(icon()!=='send')return {status:'action_unknown',...diag()};
+ if(!thread||!tail())return {status:'log_ambiguous',reason:'route_or_virtual_tail',...diag()};
  const a=rows(),n=a.length;if(n<2)return {status:'turn_missing'};
  if(!unique(a))return {status:'response_ambiguous',reason:'row_keys'};
  const e=a[n-1],u=userData(a[n-2]);
