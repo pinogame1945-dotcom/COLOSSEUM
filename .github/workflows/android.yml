@@ -49,7 +49,7 @@ jobs:
       - name: Test session location and human queue (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/session-test"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/session-test" app/src/probe/java/com/colosseum/arena/ThreadLocation.java app/src/probe/java/com/colosseum/arena/HumanQueue.java tests/SessionTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/session-test" app/src/probe/java/com/colosseum/arena/ThreadLocation.java app/src/probe/java/com/colosseum/arena/HumanQueue.java app/src/probe/java/com/colosseum/arena/Participants.java app/src/probe/java/com/colosseum/arena/RelayGuard.java tests/SessionTest.java
           java -cp "$RUNNER_TEMP/session-test" com.colosseum.arena.SessionTest
       - name: Test arena history (JVM mock JSON)
         run: |
@@ -64,7 +64,7 @@ jobs:
       - name: Check approved relay JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/relay-js"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/relay-js" tests/stubs/org/json/JSONObject.java app/src/probe/java/com/colosseum/arena/RelayScripts.java tests/RelayScriptsTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/relay-js" tests/stubs/org/json/JSONObject.java app/src/probe/java/com/colosseum/arena/RelayScripts.java app/src/probe/java/com/colosseum/arena/GrokScripts.java tests/RelayScriptsTest.java
           for tab in 0 1; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false auto > "$RUNNER_TEMP/relay-js/auto.js"
             node --check "$RUNNER_TEMP/relay-js/auto.js"
@@ -84,6 +84,13 @@ jobs:
               done
             done
           done
+          for mode in posted blank restore auto prepared; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 3 false false "$mode" > "$RUNNER_TEMP/relay-js/grok-$mode.js"
+            node --check "$RUNNER_TEMP/relay-js/grok-$mode.js"
+            node tests/grok-fixture.cjs "$RUNNER_TEMP/relay-js/grok-$mode.js" "$mode"
+          done
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 3 true false > "$RUNNER_TEMP/relay-js/grok-write.js"
+          node --check "$RUNNER_TEMP/relay-js/grok-write.js"
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"
           node tests/long-draft-fixture.cjs "$RUNNER_TEMP/relay-js/long.js"
       - name: Test baseline gate (JVM)

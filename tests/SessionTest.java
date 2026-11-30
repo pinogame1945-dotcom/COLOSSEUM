@@ -21,6 +21,8 @@ public final class SessionTest{
   eq(ThreadLocation.liveOnly(1,"https://muse.ai/chat#unknown"),true);eq(ThreadLocation.liveOnly(1,"https://muse.ai/login#unknown"),false);
   eq(ThreadLocation.safe(2,"https://gemini.google.com/app/abc"),"https://gemini.google.com/app/abc");
   HumanQueue q=new HumanQueue();eq(q.offer("hello",-1,1,0),false);eq(q.offer("hello",-1,2,1),true);eq(q.next(),1);eq(q.target(),-1);eq(q.offer("x",0,4,1),false);q.sent();eq(q.next(),0);eq(q.text(),"hello");q.sent();eq(q.pending(),false);eq(q.offer("x",0,1,1),true);q.sent();eq(q.pending(),false);
+  String url="https://grok.com/c/12345678-1234-1234-1234-123456789abc";eq(ThreadLocation.safe(3,url),url);eq(ThreadLocation.safe(3,"https://grok.com/c/abc"),"");eq(ThreadLocation.newRoute(3,"https://grok.com/"),true);eq(ThreadLocation.createdRoute(3,url),true);
+  eq(Participants.next(11,0),1);eq(Participants.next(11,1),3);eq(Participants.next(11,3),0);eq(Participants.next(9,0),3);eq(Participants.valid(7),false);eq(Participants.key(3,new String[]{"a","b","",""}),RelayGuard.fingerprint("a","b","arena","pair"));eq(q.offer("all",-1,3,3,11),true);eq(q.next(),3);q.sent();eq(q.next(),0);q.sent();eq(q.next(),1);q.sent();eq(q.pending(),false);
   System.out.println("PASS session location and human queue");
  }
 }

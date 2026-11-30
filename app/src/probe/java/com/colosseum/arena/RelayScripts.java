@@ -68,8 +68,8 @@ final class RelayScripts {
    const busy=()=>Boolean(scope&&list(scope,'button').some(stopping));
    """;
  }
- static String read(int tab,boolean selectedOnly){return readMode(tab,selectedOnly,false);}
- static String autoRead(int tab){return readMode(tab,false,true);}
+ static String read(int tab,boolean selectedOnly){if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
+ static String autoRead(int tab){if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
   return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
@@ -120,6 +120,7 @@ final class RelayScripts {
 
 
  static String restoreProbe(int tab){
+  if(tab==3)return GrokScripts.restore();
   return prelude(tab)+"""
    if(document.readyState!=='complete')return {status:'document_loading'};
    if(!scope||list(scope,editorSelector).filter(usable).length!==1)return {status:'composer_missing'};
@@ -142,6 +143,7 @@ final class RelayScripts {
    """)+"})()";
  }
  static String posted(int tab){
+  if(tab==3)return GrokScripts.posted();
   return prelude(tab)+"""
    """+(tab==0?"""
    const turns=list(document,'[data-virtualized-turn]');
@@ -166,6 +168,7 @@ final class RelayScripts {
    """)+"})()";
  }
  static String blank(int tab){
+  if(tab==3)return GrokScripts.blank();
   return prelude(tab)+"""
    const allEditors=list(document,editorSelector).filter(usable);
    const info={ready:document.readyState,scopes:scopeCount,matching:matchingCount,source:scopeSource,editors:allEditors.length};
@@ -194,6 +197,7 @@ final class RelayScripts {
  }
 
  static String write(int tab,String body,boolean send){
+  if(tab==3)return GrokScripts.write(body);
   return prelude(tab)+"const body="+JSONObject.quote(body)+";const send="+send+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
@@ -219,6 +223,7 @@ final class RelayScripts {
  }
  // One check per invocation; Java owns the bounded wait and issues at most one click.
  static String sendPrepared(int tab,String body,boolean click){
+  if(tab==3)return GrokScripts.send(body,click);
   return prelude(tab)+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};

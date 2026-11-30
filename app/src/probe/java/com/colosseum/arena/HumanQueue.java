@@ -1,15 +1,17 @@
 package com.colosseum.arena;
-/** One human request at a time; ALL is sequential and consumes two send slots. */
-final class HumanQueue {
- private String text="";
- private int first=-1,second=-1,original=-1;
- boolean pending(){return first>=0;}
+/** One request at a time; ALL follows the selected membership order. */
+final class HumanQueue{
+ private String text="";private int original=-1,position=0;private int[] order=new int[0];
+ boolean pending(){return position<order.length;}
  String text(){return text;}
- int next(){return first;}
+ int next(){return pending()?order[position]:-1;}
  int target(){return original;}
- boolean offer(String body,int target,int remaining,int preferred){
-  if(pending()||body==null||body.trim().isEmpty()||target< -1||target>1||preferred<0||preferred>1||remaining<(target==-1?2:1))return false;
-  text=body;original=target;first=target==-1?preferred:target;second=target==-1?1-preferred:-1;return true;
+ boolean offer(String body,int target,int remaining,int preferred){return offer(body,target,remaining,preferred,Participants.LEGACY);}
+ boolean offer(String body,int target,int remaining,int preferred,int mask){
+  if(pending()||body==null||body.trim().isEmpty()||!Participants.valid(mask)||!Participants.has(mask,preferred)||target!=-1&&!Participants.has(mask,target)||remaining<(target==-1?Integer.bitCount(mask):1))return false;
+  text=body;original=target;position=0;
+  if(target!=-1)order=new int[]{target};else{order=new int[Integer.bitCount(mask)];order[0]=preferred;for(int i=1;i<order.length;i++)order[i]=Participants.next(mask,order[i-1]);}
+  return true;
  }
- void sent(){if(!pending())throw new IllegalStateException();first=second;second=-1;if(first<0)text="";}
+ void sent(){if(!pending())throw new IllegalStateException();position++;if(!pending())text="";}
 }

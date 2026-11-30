@@ -7,7 +7,7 @@ final class ArenaHistory {
  static void target(JSONArray a,String id,int tab)throws JSONException{JSONObject o=find(a,id);if(o!=null)o.put("targets",o.optInt("targets")|1<<tab);}
  static void post(JSONArray a,String id,int tab)throws JSONException{JSONObject o=find(a,id);if(o!=null&&(o.optInt("targets")&(1<<tab))!=0){o.put("posted",o.optInt("posted")|1<<tab);if(o.optInt("posted")==o.optInt("targets"))o.put("stopped",false);}}
  static void stop(JSONArray a,String id)throws JSONException{JSONObject o=find(a,id);if(o!=null&&o.optInt("posted")!=o.optInt("targets"))o.put("stopped",true);}
- static String detail(int mask,int posted){StringBuilder b=new StringBuilder();for(int i=0;i<2;i++)if((mask&(1<<i))!=0){if(b.length()>0)b.append("\n");b.append(i==0?"ChatGPT":"モガドール").append((posted&(1<<i))!=0?"：投稿確認済み":"：未確認");}return b.toString();}
+ static String detail(int mask,int posted){StringBuilder b=new StringBuilder();for(int i:new int[]{0,1,3})if((mask&(1<<i))!=0){if(b.length()>0)b.append("\n");b.append(i==0?"ChatGPT":i==1?"モガドール":"Grok").append((posted&(1<<i))!=0?"：投稿確認済み":"：未確認");}return b.toString();}
  static JSONArray mergeLegacy(JSONArray old)throws JSONException{
   JSONArray out=new JSONArray();
   for(int i=0;i<old.length();i++){
