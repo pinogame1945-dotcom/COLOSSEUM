@@ -11,7 +11,7 @@ import android.webkit.WebChromeClient;
 import java.util.Locale;
 import java.util.function.Supplier;
 
-/** First-stage attachment experiment. No automatic clicks or sends. */
+/** Native, explicitly approved file handoff and read-only image readiness observations. */
 final class AttachmentProbe {
  static final int REQUEST=716;
  private final Activity owner;
@@ -31,6 +31,7 @@ final class AttachmentProbe {
  AttachmentProbe(Activity a,Supplier<String> s){owner=a;scope=s;}
  boolean busy(){return file!=null||!picking.isEmpty()||callback!=null;}
  boolean selected(){return file!=null;}
+ boolean image(){return selected()&&mime.toLowerCase(Locale.ROOT).startsWith("image/");}
  String name(){return name;}
  private void tell(String text){android.widget.Toast.makeText(owner,text,android.widget.Toast.LENGTH_SHORT).show();}
  boolean valid(){return file!=null&&!bound.isEmpty()&&bound.equals(scope.get());}
@@ -64,10 +65,10 @@ final class AttachmentProbe {
    if(t.equals("*/*")||t.equals(actual)||t.startsWith(".")&&filename.endsWith(t)||t.endsWith("/*")&&actual.startsWith(t.substring(0,t.length()-1)))return true;
   }}return !any;
  }
- boolean offer(int tab,String target,ValueCallback<Uri[]> cb,WebChromeClient.FileChooserParams p,Supplier<Boolean> allowed){
+ boolean offer(int tab,String target,ValueCallback<Uri[]> cb,WebChromeClient.FileChooserParams p,Supplier<Boolean> allowed,Runnable onHandoff){
   chooserCount++;
   event("CHOOSER "+target+" mode="+(p==null?-1:p.getMode())+" capture="+(p!=null&&p.isCaptureEnabled())+" staged="+selected());
-  String reason=!allowed.get()?"view_guard":!valid()?(file==null?"no_staged_file":"scope_changed"):callback!=null?"pending_callback":p==null?"no_params":p.isCaptureEnabled()?"capture_request":(p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN&&p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)?"mode_unsupported":!accepts(p.getAcceptTypes())?"mime_rejected":"";
+  String reason=!allowed.get()?"view_guard":!valid()?(file==null?"no_staged_file":"scope_changed"):callback!=null?"pending_callback":handed(tab)?"already_handed":p==null?"no_params":p.isCaptureEnabled()?"capture_request":(p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN&&p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)?"mode_unsupported":!accepts(p.getAcceptTypes())?"mime_rejected":"";
   if(!reason.isEmpty()){event("CHOOSER "+target+" rejected "+reason);cb.onReceiveValue(null);tell("添付拒否: "+reason);return true;}
   event("CHOOSER "+target+" confirmation");
   callback=cb;
@@ -76,7 +77,7 @@ final class AttachmentProbe {
    .setNegativeButton("取消",null).setPositiveButton("添付",(x,i)->{
     if(callback!=cb)return;
     Uri uri=allowed.get()&&valid()?file:null;callback=null;
-    event("CHOOSER "+target+(uri==null?" canceled_at_confirm":" URI handed off"));if(uri!=null)handoffMask|=1<<tab;cb.onReceiveValue(uri==null?null:new Uri[]{uri});
+    event("CHOOSER "+target+(uri==null?" canceled_at_confirm":" URI handed off"));cb.onReceiveValue(uri==null?null:new Uri[]{uri});if(uri!=null){handoffMask|=1<<tab;onHandoff.run();}
    }).create();
   dialog=d;
   d.setOnDismissListener(x->{if(dialog==d)dialog=null;if(callback==cb){callback=null;event("CHOOSER "+target+" dismissed");cb.onReceiveValue(null);}});
@@ -114,10 +115,30 @@ final class AttachmentProbe {
    return {status:'chooser_click_requested'};
   """+"})()";
  }
+ /** Same conservative readiness predicate used at preview polling and the final send click. */
+ static String imageGateFunction(){
+  return """
+   const imageGate=(root,tab)=>{
+    if(!root)return {imageState:'no_composer',imageCount:0};
+    const shown=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+    const imgs=[...root.querySelectorAll('img')].filter(shown);
+    const n=imgs.length;
+    const blocked=[...root.querySelectorAll('progress,[role=progressbar],[aria-busy=true],[role=alert]')].some(shown)||[...document.querySelectorAll('progress,[role=progressbar],[aria-busy=true]')].some(shown);
+    if(blocked)return {imageState:'busy_or_alert',imageCount:n};
+    if(n===0)return {imageState:'empty',imageCount:0};
+    if(n!==1)return {imageState:'ambiguous',imageCount:n};
+    const e=imgs[0],src=e.getAttribute('src')||'';
+    const kind=src.startsWith('data:')?'data':src.startsWith('blob:')?'blob':'other';
+    const rect=e.getBoundingClientRect();
+    if(kind!==(tab===0?'data':'blob')||!e.complete||e.naturalWidth<=0||rect.width<24||rect.height<24)return {imageState:'not_ready',imageCount:n};
+    return {imageState:'preview_ready',imageCount:n};
+   };
+  """;
+ }
  /** Only structure/counts. Never read file names, values, content, credentials or arbitrary labels. */
  static String script(int tab){
   String origin=tab==0?"(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com')":"(location.hostname==='muse.ai'||location.hostname.endsWith('.muse.ai'))";
-  return "(()=>{if(location.protocol!=='https:'||location.port&&location.port!=='443'||!"+origin+")return {status:'origin'};"+"""
+  return "(()=>{if(location.protocol!=='https:'||location.port&&location.port!=='443'||!"+origin+")return {status:'origin'};"+imageGateFunction()+"const gateTab="+tab+";"+"""
    const visible=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
    const inputs=[...document.querySelectorAll('input[type=file]')];
    const safeAccept=s=>String(s||'').split(',').slice(0,20).map(x=>x.trim()).filter(x=>/^(?:[a-z0-9.+-]+\\/[a-z0-9.*+-]+|\\*\\/\\*|\\.[a-z0-9]{1,12})$/i.test(x)).join(',');
@@ -131,7 +152,7 @@ final class AttachmentProbe {
    const known=/attach|upload|file|preview|remove|delete|image|photo|composer|progress/i;
    const candidates=scope?[...scope.querySelectorAll('button,[role=button],img,[data-testid],[data-slot],[role=progressbar]')].filter(visible):[];
    const summary=candidates.filter(e=>e.tagName==='IMG'||known.test((e.getAttribute('data-testid')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||''))).slice(0,40).map(e=>({tag:e.tagName,testid:known.test(e.getAttribute('data-testid')||'')?safeToken(e.getAttribute('data-testid')):'',slot:safeToken(e.getAttribute('data-slot')),ariaKind:/remove|delete|削除/i.test(e.getAttribute('aria-label')||'')?'remove':/attach|upload|file|添付/i.test(e.getAttribute('aria-label')||'')?'attachment':'other',disabled:!!e.disabled||e.getAttribute('aria-disabled')==='true',children:e.childElementCount,srcKind:e.tagName==='IMG'?((e.getAttribute('src')||'').startsWith('blob:')?'blob':(e.getAttribute('src')||'').startsWith('data:')?'data':'other'):'',width:Math.round(e.getBoundingClientRect().width),height:Math.round(e.getBoundingClientRect().height)}));
-   return {status:'ok',composer:!!scope,composerImages:count(scope,'img'),composerButtons:count(scope,'button'),composerProgress:count(scope,'progress,[role=progressbar]'),composerBusy:count(scope,'[aria-busy=true]'),previewCandidates:summary,fileInputs:inputs.length,inputs:inputs.slice(0,12).map(e=>({visible:visible(e),disabled:e.disabled,multiple:e.multiple,accept:safeAccept(e.accept),selected:e.files?e.files.length:0,form:!!e.closest('form')})),attachControls:controls.length,controls:controls.slice(0,12).map(e=>({tag:e.tagName,disabled:!!e.disabled||e.getAttribute('aria-disabled')==='true',form:!!e.closest('form')})),progress:[...document.querySelectorAll('progress,[role=progressbar]')].filter(visible).length,busy:[...document.querySelectorAll('[aria-busy=true]')].filter(visible).length};
+   return {status:'ok',...imageGate(scope,gateTab),composer:!!scope,composerImages:count(scope,'img'),composerButtons:count(scope,'button'),composerProgress:count(scope,'progress,[role=progressbar]'),composerBusy:count(scope,'[aria-busy=true]'),previewCandidates:summary,fileInputs:inputs.length,inputs:inputs.slice(0,12).map(e=>({visible:visible(e),disabled:e.disabled,multiple:e.multiple,accept:safeAccept(e.accept),selected:e.files?e.files.length:0,form:!!e.closest('form')})),attachControls:controls.length,controls:controls.slice(0,12).map(e=>({tag:e.tagName,disabled:!!e.disabled||e.getAttribute('aria-disabled')==='true',form:!!e.closest('form')})),progress:[...document.querySelectorAll('progress,[role=progressbar]')].filter(visible).length,busy:[...document.querySelectorAll('[aria-busy=true]')].filter(visible).length};
   """+"})()";
  }
 }
