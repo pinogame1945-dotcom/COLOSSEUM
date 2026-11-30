@@ -142,7 +142,8 @@ public final class BrowserActivity extends Activity {
  }
  private void cancelTapInspection(){
   if(tapExpiry!=null){tapHandler.removeCallbacks(tapExpiry);tapExpiry=null;}
-  if(tapInspector!=null){detach(tapInspector);tapInspector=null;inspecting=false;}
+  View previous=tapInspector;
+  if(previous!=null){tapInspector=null;inspecting=false;previous.setOnTouchListener(null);detach(previous);}
  }
  private void armTapInspection(int tab,WebView w,String url){
   if(clearing||relaying||inspecting||live!=null||bootstrap!=null||selected!=tab||!top(tab,w)||!url.equals(w.getUrl())||arenaOpen)return;
@@ -154,14 +155,24 @@ public final class BrowserActivity extends Activity {
   tell("解析したいボタンを1回タップ。操作は実行されません。30秒で解除。");
   tapExpiry=()->{if(tapInspector==overlay){cancelTapInspection();tell("要素選択を解除しました");}};
   tapHandler.postDelayed(tapExpiry,30000);
+  final boolean[] handled={false};
   overlay.setOnTouchListener((v,event)->{
-   if(event.getActionMasked()==MotionEvent.ACTION_UP){
-    float x=event.getX(),y=event.getY();int width=v.getWidth(),height=v.getHeight();
-    cancelTapInspection();
-    if(width>0&&height>0&&x>=0&&y>=0&&x<width&&y<height)runInspectionScript(tab,w,url,false,false,DomInspector.tap(x/width,y/height),true);
-    return true;
+   if(handled[0]||tapInspector!=overlay)return true;
+   int action=event.getActionMasked();
+   if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+    handled[0]=true;
+    final float x=event.getX(),y=event.getY();final int width=v.getWidth(),height=v.getHeight();
+    // Never remove the current touch target from inside dispatchTouchEvent.
+    // Android may synchronously deliver ACTION_CANCEL during removal.
+    tapHandler.post(()->{
+     if(tapInspector!=overlay)return;
+     cancelTapInspection();
+     if(action!=MotionEvent.ACTION_UP||isFinishing()||isDestroyed()||arenaOpen||selected!=tab||!top(tab,w)||!url.equals(w.getUrl()))return;
+     if(width<=0||height<=0||x<0||y<0||x>=width||y>=height){tell("解析座標が範囲外です");return;}
+     try{runInspectionScript(tab,w,url,false,false,DomInspector.tap((double)x/width,(double)y/height),true);}
+     catch(RuntimeException e){inspecting=false;logRelay("DOM TAP 解析開始失敗 "+e.getClass().getSimpleName());tell("タップ解析失敗: "+e.getClass().getSimpleName());}
+    });
    }
-   if(event.getActionMasked()==MotionEvent.ACTION_CANCEL)cancelTapInspection();
    return true;
   });
  }
@@ -191,7 +202,7 @@ public final class BrowserActivity extends Activity {
    if(quick){tell(NAMES[tab]+" 状態記録 "+history.size()+"/6");return;}
    String reportText="COLOSSEUM DOM INSPECTOR v0.17 / "+NAMES[tab]+"\n"+r.optString("report");
    lastInspection[tab]=reportText;
-   showInspection(tab);
+   try{showInspection(tab);}catch(RuntimeException e){logRelay("DOM レポート表示失敗 "+e.getClass().getSimpleName());tell("解析結果の表示失敗: "+e.getClass().getSimpleName());}
   });
  }
  private String inspectionReport(int tab){
