@@ -30,6 +30,7 @@ public final class BrowserActivity extends Activity {
  private android.app.AlertDialog relayDialog;
  private final android.os.Handler relayHandler=new android.os.Handler(android.os.Looper.getMainLooper());
  private Runnable relayTimeout;
+ private FlightRecorder flight;
  private Button browserStop;
  private PendingDraft pendingDraft;
  private LiveRelay live;
@@ -74,6 +75,7 @@ public final class BrowserActivity extends Activity {
  private final ArrayList<ArrayList<String>> inspectionStates=new ArrayList<>();
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);
+  flight=new FlightRecorder();
   java.util.Arrays.fill(states,"未読込");java.util.Arrays.fill(results,"未判定");java.util.Arrays.fill(restored,"");java.util.Arrays.fill(lastInspection,"");
   CaptureSettings.apply(this);
   CookieManager.getInstance().setAcceptCookie(true);
@@ -119,15 +121,19 @@ public final class BrowserActivity extends Activity {
   s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
   s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSafeBrowsingEnabled(true);s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
   CookieManager.getInstance().setAcceptThirdPartyCookies(w,false);
+  if(android.os.Build.VERSION.SDK_INT>=29)w.setWebViewRenderProcessClient(new WebViewRenderProcessClient(){
+   @Override public void onRenderProcessUnresponsive(WebView v,WebViewRenderProcess p){flight.record("RENDER UNRESPONSIVE "+NAMES[tab]);}
+   @Override public void onRenderProcessResponsive(WebView v,WebViewRenderProcess p){flight.record("RENDER RESPONSIVE "+NAMES[tab]);}
+  });
   w.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){if(https(req.getUrl().toString()))return false;if(req.isForMainFrame())note(tab,v,"HTTPS以外の遷移を停止");return true;}
-   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){if(live!=null&&Participants.has(live.mask,tab))stopLive("ページ遷移");note(tab,v,"読込中");}
-   @Override public void onPageFinished(WebView v,String url){rememberThread(tab,v,url);if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");checkRoomLoaded();CookieManager.getInstance().flush();}
+   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){flight.record("PAGE START "+NAMES[tab]);if(live!=null&&Participants.has(live.mask,tab))stopLive("ページ遷移");note(tab,v,"読込中");}
+   @Override public void onPageFinished(WebView v,String url){flight.record("PAGE FINISH "+NAMES[tab]);rememberThread(tab,v,url);if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");checkRoomLoaded();CookieManager.getInstance().flush();}
    @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){rememberThread(tab,v,url);}
    @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())note(tab,v,"エラー "+e.getErrorCode());}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse res){if(req.isForMainFrame())note(tab,v,"エラー HTTP "+res.getStatusCode());}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();note(tab,v,"TLSエラー: 中止");}
-   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(live!=null&&Participants.has(live.mask,tab))stopLive("WebView終了");if(bootstrap!=null&&Participants.has(bootstrap.mask,tab))finishBootstrap("WebView終了");detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){flight.record("RENDER GONE "+NAMES[tab]+" crash="+detail.didCrash()+" priority="+detail.rendererPriorityAtExit());if(live!=null&&Participants.has(live.mask,tab))stopLive("WebView終了");if(bootstrap!=null&&Participants.has(bootstrap.mask,tab))finishBootstrap("WebView終了");detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
   });
   w.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,android.os.Message result){
@@ -202,7 +208,7 @@ public final class BrowserActivity extends Activity {
   final boolean[] finished={false};
   final Runnable timeout=()->{if(!finished[0]){finished[0]=true;inspecting=false;tell("DOM解析タイムアウト");}};
   h.postDelayed(timeout,12000);
-  w.evaluateJavascript(script,value->{
+  trackedEval(tab,w,"INSPECT",script,value->{
    if(finished[0])return;finished[0]=true;h.removeCallbacks(timeout);inspecting=false;
    if(isFinishing()||isDestroyed()||clearing||selected!=tab||!top(tab,w)||!url.equals(w.getUrl()))return;
    JSONObject r=relayResult(value);
@@ -294,11 +300,12 @@ public final class BrowserActivity extends Activity {
  private void logRelay(String msg){
   relayLog.add(new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(new java.util.Date())+" / "+msg);
   while(relayLog.size()>80)relayLog.remove(0);
+  if(flight!=null)flight.recordRelayEvent(msg);
  }
  private void showRelayLog(){
   String text=relayLog.isEmpty()?"記録なし":String.join("\n",relayLog);
   new AlertDialog.Builder(this).setTitle("中継ログ（本文なし）").setMessage(text)
-   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(text)).show();
+   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(text)).setNeutralButton("診断ログ",(d,i)->showFlightLog()).show();
  }
  private void toggleRelay(){
   boolean on=!relayGuard.enabled();stopRelay("中継 "+(on?"ON":"OFF"));relayGuard.setEnabled(on);
@@ -328,7 +335,7 @@ public final class BrowserActivity extends Activity {
   final WebView dest=tabs.get(to).get(tabs.get(to).size()-1);final String sourceUrl=src.getUrl(),targetUrl=dest.getUrl();
   final long ticket=relayGuard.start();if(ticket<0)return;relaying=true;
   logRelay(NAMES[from]+" -> "+NAMES[to]+" / 読込開始");armRelayTimeout(ticket,"read");
-  src.evaluateJavascript(RelayScripts.read(from,selectedOnly),value->{
+  trackedEval(from,src,"MANUAL_READ",RelayScripts.read(from,selectedOnly),value->{
    if(isFinishing()||isDestroyed()||!relayGuard.valid(ticket))return;
    disarmRelayTimeout();
    if(clearing||selected!=from||!top(from,src)||!sourceUrl.equals(src.getUrl())||!relayOrigin(from,src.getUrl())){stopRelay("source changed");return;}
@@ -362,7 +369,7 @@ public final class BrowserActivity extends Activity {
   relayHandler.postDelayed(()->{
   if(!relayGuard.valid(ticket))return;
   if(clearing||selected!=to||!top(to,dest)||!targetUrl.equals(dest.getUrl())){relayGuard.releaseBeforeMutation(ticket,key,"origin");stopRelay("target changed before write");return;}
-  dest.evaluateJavascript(RelayScripts.write(to,body,false),value->{
+  trackedEval(to,dest,"MANUAL_FILL",RelayScripts.write(to,body,false),value->{
    if(isFinishing()||isDestroyed()||!relayGuard.valid(ticket))return;
    disarmRelayTimeout();
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
@@ -393,7 +400,7 @@ public final class BrowserActivity extends Activity {
  private void checkPrepared(long ticket,PendingDraft p,int attempt){
   if(!relayGuard.valid(ticket))return;
   if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed before send");return;}
-  p.dest.evaluateJavascript(RelayScripts.sendPrepared(p.to,p.body,false),value->{
+  trackedEval(p.to,p.dest,"MANUAL_READY",RelayScripts.sendPrepared(p.to,p.body,false),value->{
    if(!relayGuard.valid(ticket)||isFinishing()||isDestroyed())return;
    if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed during check");return;}
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
@@ -403,7 +410,7 @@ public final class BrowserActivity extends Activity {
    }else if("send_ready".equals(state)){
     // Clear resumable state before dispatch: after a possible click, never retry.
     pendingDraft=null;
-    p.dest.evaluateJavascript(RelayScripts.sendPrepared(p.to,p.body,true),clicked->{
+    trackedEval(p.to,p.dest,"MANUAL_CLICK",RelayScripts.sendPrepared(p.to,p.body,true),clicked->{
      if(!relayGuard.valid(ticket)||isFinishing()||isDestroyed())return;
      JSONObject sent=relayResult(clicked);String status=sent.optString("status","no_result");
      logRelay("send "+status+relayCounts(sent));
@@ -469,7 +476,7 @@ public final class BrowserActivity extends Activity {
    if(tabs.get(t).size()!=1){finishBootstrap("画面なし・別ウィンドウ");return;}
    WebView v=tabs.get(t).get(0);if(!relayOrigin(t,v.getUrl())){finishBootstrap("公式画面未確認");return;}
    boolean[] done={false};Runnable timeout=()->{if(active()&&!done[0]){done[0]=true;finishBootstrap("WebView応答なし");}};handler.postDelayed(timeout,12000);
-   v.evaluateJavascript(js,value->{if(!active()||done[0])return;done[0]=true;handler.removeCallbacks(timeout);if(!top(t,v)||!relayOrigin(t,v.getUrl())){finishBootstrap("対象画面が変化");return;}cb.accept(relayResult(value));});
+   trackedEval(t,v,"NEW",js,value->{if(!active()||done[0])return;done[0]=true;handler.removeCallbacks(timeout);if(!top(t,v)||!relayOrigin(t,v.getUrl())){finishBootstrap("対象画面が変化");return;}cb.accept(relayResult(value));});
   }
   void checkBlank(int t){
    tab=t;
@@ -593,7 +600,7 @@ public final class BrowserActivity extends Activity {
     final boolean[] done={false};
     Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;stable[t]=0;later(t,1000);}};
     handler.postDelayed(timeout,5000);
-    v.evaluateJavascript(RelayScripts.restoreProbe(t),value->{
+    trackedEval(t,v,"RESTORE",RelayScripts.restoreProbe(t),value->{
      if(done[0]||!active())return;done[0]=true;handler.removeCallbacks(timeout);
      if(!top(t,v)||!java.util.Objects.equals(url,v.getUrl())||!wanted[t].equals(currentSafe(t))){stable[t]=0;later(t,1000);return;}
      JSONObject q=relayResult(value);String state=q.optString("status");
@@ -919,7 +926,7 @@ public final class BrowserActivity extends Activity {
    final boolean[] done={false};
    Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;stopLive("WebView応答なし");}};
    handler.postDelayed(timeout,12000);
-   pages[tab].evaluateJavascript(js,v->{if(done[0]||!valid())return;done[0]=true;handler.removeCallbacks(timeout);cb.accept(relayResult(v));});
+   trackedEval(tab,pages[tab],"AUTO",js,v->{if(done[0]||!valid())return;done[0]=true;handler.removeCallbacks(timeout);cb.accept(relayResult(v));});
   }
   void waitReply(boolean initial){
    if(!valid())return;
@@ -1023,6 +1030,112 @@ public final class BrowserActivity extends Activity {
    while(a.length()>200)a.remove(0);rooms.put("debate",a);p.edit().putString("rooms",rooms.toString()).apply();
   }catch(JSONException e){tell("ARENA履歴への保存に失敗");}
  }
+
+ // Diagnostic only: never change send, receipt, retry or stop decisions.
+ private void trackedEval(int tab,WebView view,String phase,String script,ValueCallback<String> callback){
+  final long id=flight.begin(NAMES[tab],phase);
+  try{view.evaluateJavascript(script,value->{flight.end(id,phase,value);callback.onReceiveValue(value);});}
+  catch(RuntimeException e){flight.failed(id,e);throw e;}
+ }
+ private void showFlightLog(){
+  final String text=flight.snapshot();
+  ScrollView scroll=new ScrollView(this);TextView t=label(text,11);t.setTextColor(Color.DKGRAY);t.setTextIsSelectable(true);scroll.addView(t);
+  new AlertDialog.Builder(this).setTitle("BLACK BOX / 本文なし").setView(scroll)
+   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(text)).show();
+ }
+ private final class FlightRecorder {
+  final java.util.concurrent.ScheduledExecutorService worker=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+  final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+  final java.util.ArrayDeque<String> lines=new java.util.ArrayDeque<>();
+  final java.util.HashMap<Long,Long> pending=new java.util.HashMap<>();
+  final java.util.HashSet<Long> warned=new java.util.HashSet<>();
+  final java.util.concurrent.atomic.AtomicLong uiPending=new java.util.concurrent.atomic.AtomicLong();
+  final java.io.File file=new java.io.File(getFilesDir(),"flight-recorder.txt");
+  final android.util.AtomicFile disk=new android.util.AtomicFile(file);
+  long sequence=0,revision=0,saved=-1,lastMemory=0;boolean uiWarn=false;
+  volatile boolean closed=false;
+  WebView probeView;long probeId=0,lastProbe=0;
+  FlightRecorder(){
+   worker.execute(()->{try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(disk.openRead(),java.nio.charset.StandardCharsets.UTF_8))){
+    java.util.ArrayDeque<String> old=new java.util.ArrayDeque<>();String line;while((line=reader.readLine())!=null){old.add(line.length()>420?line.substring(0,420):line);while(old.size()>400)old.removeFirst();}
+    synchronized(this){while(!old.isEmpty())lines.addFirst(old.removeLast());while(lines.size()>400)lines.removeFirst();revision++;}
+   }catch(java.io.IOException ignored){}});
+   record("SESSION START sdk="+android.os.Build.VERSION.SDK_INT);
+   worker.scheduleWithFixedDelay(()->{try{tick();}catch(RuntimeException e){record("WATCH ERROR "+e.getClass().getSimpleName());}},0,1,java.util.concurrent.TimeUnit.SECONDS);
+  }
+  long now(){return android.os.SystemClock.elapsedRealtime();}
+  synchronized void record(String msg){
+   String line=new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",java.util.Locale.JAPAN).format(new java.util.Date())+" / "+msg;
+   lines.add(line.length()>420?line.substring(0,420):line);while(lines.size()>400)lines.removeFirst();revision++;
+  }
+  // Existing logs can contain user-provided labels; keep only an allowlisted event family.
+  void recordRelayEvent(String msg){
+   if(msg.startsWith("AUTO STOP"))record("RELAY AUTO STOP "+(msg.contains("action_unknown")?"action_unknown":msg.contains("log_ambiguous")?"log_ambiguous":"other"));
+   else if(msg.startsWith("AUTO send ready"))record("RELAY AUTO SEND READY");
+   else if(msg.startsWith("AUTO 投稿確認"))record("RELAY AUTO POST CONFIRMED");
+   else if(msg.startsWith("AUTO 回答確認"))record("RELAY AUTO ANSWER CONFIRMED");
+   else if(msg.startsWith("NEW 初回送信"))record("RELAY NEW SEND");
+   else if(msg.startsWith("NEW 固有URL・初回回答確認"))record("RELAY NEW ANSWER CONFIRMED");
+  }
+  synchronized long begin(String name,String phase){
+   long id=++sequence;pending.put(id,now());record("JS BEGIN #"+id+" "+name+" "+phase);return id;
+  }
+  synchronized void end(long id,String phase,String value){
+   Long start=pending.remove(id);warned.remove(id);if(start==null)return;
+   String detail="status=unavailable";
+   try{
+    JSONObject j=relayResult(value);
+    if("HEARTBEAT".equals(phase)){
+     detail="ready="+safe(j.optString("ready"))+" route="+safe(j.optString("route"))+" visible="+safe(j.optString("visible"))+
+      " editors="+j.optInt("editors",-1)+" actions="+j.optInt("actions",-1)+" icon="+safe(j.optString("icon"))+
+      " logs="+j.optInt("logs",-1)+" scroller="+j.optBoolean("scroller")+" tailGap="+j.optInt("gap",-1)+
+      " rows="+j.optInt("rows",-1)+" users="+j.optInt("users",-1)+" answers="+j.optInt("answers",-1)+" footer="+j.optInt("footer",-1);
+    }else detail="status="+safe(j.optString("status"))+" reason="+safe(j.optString("reason"))+" turns="+j.optInt("turns",-1);
+   }catch(RuntimeException ignored){}
+   record("JS END #"+id+" "+(now()-start)+"ms "+detail);
+  }
+  String safe(String s){return s.matches("[a-z_]{1,32}")?s:"-";}
+  synchronized void failed(long id,RuntimeException e){pending.remove(id);warned.remove(id);record("JS ERROR #"+id+" "+e.getClass().getSimpleName());}
+  synchronized void abandon(long id){pending.remove(id);warned.remove(id);record("JS ABANDON #"+id);}
+  synchronized String snapshot(){return lines.isEmpty()?"記録なし":String.join("\n",lines);}
+  void persist(){
+   final String text;final long rev;synchronized(this){if(saved==revision)return;text=snapshot();rev=revision;}
+   java.io.FileOutputStream out=null;try{out=disk.startWrite();out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));disk.finishWrite(out);saved=rev;}
+   catch(java.io.IOException e){if(out!=null)disk.failWrite(out);android.util.Log.w("COLOSSEUM","flight recorder write failed");}
+  }
+  void tick(){
+   if(closed)return;long t=now();
+   synchronized(this){for(java.util.Map.Entry<Long,Long> e:pending.entrySet())if(t-e.getValue()>=3000&&warned.add(e.getKey()))record("JS NO CALLBACK #"+e.getKey()+" elapsed="+(t-e.getValue())+"ms");pending.entrySet().removeIf(e->{if(t-e.getValue()<120000)return false;warned.remove(e.getKey());return true;});}
+   long waiting=uiPending.get();
+   if(waiting==0&&uiPending.compareAndSet(0,t)){
+    main.post(()->{long sent=uiPending.getAndSet(0);if(closed)return;if(sent!=0&&now()-sent>=3000)record("UI RECOVERED "+(now()-sent)+"ms");probe();});
+    uiWarn=false;
+   }else if(waiting!=0&&t-waiting>=3000&&!uiWarn){uiWarn=true;record("UI NO CALLBACK elapsed="+(t-waiting)+"ms");}
+   if(t-lastMemory>=10000){lastMemory=t;Runtime rt=Runtime.getRuntime();record("MEM appJavaUsedKiB="+(rt.totalMemory()-rt.freeMemory())/1024+" appNativeAllocKiB="+android.os.Debug.getNativeHeapAllocatedSize()/1024);}
+   persist();
+  }
+  void probe(){
+   if(closed||clearing||isFinishing()||isDestroyed()||tabs.size()<=4)return;
+   WebView w=tabs.get(4).size()==1?tabs.get(4).get(0):null;
+   if(w!=probeView){if(probeId!=0)abandon(probeId);probeId=0;probeView=w;}
+   if(w==null||probeId!=0||now()-lastProbe<2000||!relayOrigin(4,w.getUrl())||(!activityForeground&&live==null&&bootstrap==null))return;
+   lastProbe=now();final long id=begin("DeepSeek","HEARTBEAT");probeId=id;
+   try{w.evaluateJavascript(FLIGHT_PROBE,value->{end(id,"HEARTBEAT",value);if(probeId==id)probeId=0;});}
+   catch(RuntimeException e){failed(id,e);if(probeId==id)probeId=0;}
+  }
+  void close(){closed=true;record("SESSION END");worker.execute(this::persist);worker.shutdown();}
+ }
+ private static final String FLIGHT_PROBE="""
+ (()=>{if(location.protocol!=='https:'||location.hostname!=='chat.deepseek.com'||location.port&&location.port!=='443')return {route:'origin'};
+ const q=(r,s)=>r?Array.from(r.querySelectorAll(s)):[],fields=q(document,'textarea'),scope=fields.length===1?fields[0].closest('._020ab5b'):null;
+ const actions=q(scope,'[role="button"].ds-button--primary.ds-button--filled.ds-button--circle'),a=actions.length===1?actions[0]:null;
+ const svg=q(a,'svg'),shapes=svg.length===1?q(svg[0],'path,rect,circle,line,polyline,polygon,ellipse,use,image,foreignObject'):[],d=shapes.length===1?shapes[0].getAttribute('d')||'':'';
+ const logs=q(document,'.ds-virtual-list-visible-items'),log=logs.length===1?logs[0]:null,sc=log?.closest('.ds-virtual-list'),rows=q(log,'[data-virtual-list-item-key]'),last=rows[rows.length-1];
+ const route=location.pathname==='/'&&!location.search&&!location.hash?'home':/^\\/a\\/chat\\/s\\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\\/?$/.test(location.pathname)&&!location.search&&!location.hash?'thread':'other';
+ return {ready:document.readyState,route,visible:document.visibilityState,editors:fields.length,actions:actions.length,icon:d.startsWith('M8.3125 0.980206')?'send_shape':d.startsWith('M2 4.88')?'stop_shape':'unknown',logs:logs.length,scroller:!!sc,gap:sc?Math.round(sc.scrollHeight-sc.clientHeight-sc.scrollTop):-1,rows:rows.length,users:q(log,'.ds-collapsible-text').length,answers:q(log,'.ds-assistant-message-main-content').length,footer:q(last,'[role="button"].ds-button--iconLabelTertiary').length};
+ })()
+ """;
+
  private void tell(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
 
  private void detach(View v){if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);}
@@ -1046,5 +1159,5 @@ public final class BrowserActivity extends Activity {
  }
  @Override protected void onResume(){super.onResume();activityForeground=true;if(arenaOpen){checkRoomLoaded();refreshArena();}}
  @Override protected void onPause(){activityForeground=false;super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
- @Override protected void onDestroy(){activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);super.onDestroy();}
+ @Override protected void onDestroy(){activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);if(flight!=null)flight.close();super.onDestroy();}
 }
