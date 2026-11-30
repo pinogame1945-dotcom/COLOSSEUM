@@ -1,6 +1,13 @@
-# COLOSSEUM / LOGIN LAB
-v0.2.0-probe: Android login feasibility test. Three lazily created retained WebViews (ChatGPT, Muse, Gemini), ordinary user agent, no injected scripts, credential capture or cookie extraction. No API calls, paid inference or autonomous chat. Previous API prototype source remains in the repository but is excluded from the APK.
+# COLOSSEUM / ARENA
 
-Manual test: open each tab, verify the host, authenticate if allowed, send a normal manual message, switch tabs, then close/restart the app to test session persistence. Record via 判定記録. If OAuth is rejected, record failure; do not bypass it. 外部 opens the official home in an external browser for comparison; cookies are not transferred. WebViews share the app cookie store; third-party cookies are disabled. TLS errors cancel. Screenshot protection enabled. 初期化 clears cookies, storage and results. Debug build for personal testing only.
+v0.3.0-arena adds a native manual group-chat timeline to the verified v0.2 browser probe. ChatGPT and Muse are the first two participants; Gemini browser tab remains available for later testing.
 
-Build: Java 17, Gradle 8.9, SDK 35. Run gradle :app:assembleDebug. Actions > Android APK > Run workflow if no automatic run appears. Download COLOSSEUM-debug artifact and install app-debug.apk. Standard Ubuntu runner, no paid runner. Build and device compatibility not yet verified.
+- BROWSER > ARENA opens 3 local channels (#general, #debate, #research).
+- Select the author, manually type/paste a message and press 記録. Author labels are user-entered; no automatic capture or verified identity.
+- Tap a recorded message to copy it. ChatGPTへ / モガドールへ returns to the corresponding existing browser tab. Paste and send manually in the service UI.
+- No automated DOM access, background polling, credential extraction, API calls, or automatic AI replies. History stays in app-private preferences (not separately encrypted), maximum 200 entries per channel.
+- Existing WebView implementation and cookie store preserved. Browser initialisation unchanged. Android may reclaim WebViews if the activity/process is killed. No cross-app cookie transfer.
+- Same application ID; debug signing keys from fresh CI runners may differ. If Android refuses an in-place update, do not uninstall until you accept losing local login state; no signing-key migration is available yet.
+- v0.2 build succeeded (run 46426519854); user reported ChatGPT and Muse login success. v0.3 build and device tests are separate.
+
+Build: Java 17 / Gradle 8.9 / Android SDK 35, Ubuntu 24.04 standard runner. Artifact COLOSSEUM-debug.

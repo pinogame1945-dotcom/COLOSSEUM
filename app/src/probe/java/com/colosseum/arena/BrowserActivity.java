@@ -25,7 +25,8 @@ public final class BrowserActivity extends Activity {
   getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
   CookieManager.getInstance().setAcceptCookie(true);
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.rgb(22,25,32));
-  root.addView(label("COLOSSEUM / LOGIN LAB",20));
+  root.addView(label("COLOSSEUM / BROWSER",20));
+  LinearLayout arenaRow=new LinearLayout(this);button(arenaRow,"ARENA / 統合チャット",()->{CookieManager.getInstance().flush();startActivityForResult(new Intent(this,ArenaActivity.class),101);});root.addView(arenaRow);
   LinearLayout row=new LinearLayout(this);
   for(int i=0;i<3;i++){
    final int n=i;tabs.add(new ArrayList<>());
@@ -86,6 +87,10 @@ public final class BrowserActivity extends Activity {
  private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<3;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
  private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{clearing=true;destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();for(int j=0;j<3;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
  private void destroyViews(boolean clear){frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
+ }
  @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
  @Override protected void onDestroy(){destroyViews(false);super.onDestroy();}
 }
