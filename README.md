@@ -34,3 +34,5 @@ Observed v0.8 ChatGPT-to-Muse send operation succeeded; Muse-to-ChatGPT reached 
 
 ## v0.10 two-phase approved relay
 Fill and verify first, then check the prepared draft and send-control state separately. Bounded checks (8, 300 ms apart after an initial 350 ms) are part of the single approved operation; no new response capture or unattended loop. Revalidate draft, origin and target before click. Only one click dispatch per approval, no retry after unknown delivery. A known unsent prepared draft can be reviewed and explicitly re-approved using 未送信を確認; state is in memory. Log stages and candidate/enabled counts without message bodies. Optional screenshot permission defaults OFF and applies across browser, ARENA and AUTO LAB. Keep existing signature, app ID, local history. CI validates generated JS syntax; device tests required.
+
+Offline prepared-draft fixtures check missing/disabled/ambiguous send controls, changed draft, busy state, ambiguous composer, wrong origin, and exactly one click for the explicit click variant. A pending draft must be handled or discarded before another relay. These fixtures do not prove live service DOM compatibility or delivery.

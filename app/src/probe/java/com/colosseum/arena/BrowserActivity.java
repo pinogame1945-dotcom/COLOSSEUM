@@ -190,6 +190,7 @@ public final class BrowserActivity extends Activity {
  }
  private void clipboardRelay(){
   if(relaying||clearing||inspecting||selected>1||!relayGuard.enabled())return;
+  if(pendingDraft!=null){tell("未送信の中継があります。「未送信を確認」で処理してください。");return;}
   final int from=selected,to=1-from;final WebView src=current();
   if(tabs.get(to).isEmpty()||!relayOrigin(from,src.getUrl())){tell("両方のAI画面を開いてください");return;}
   final WebView dest=tabs.get(to).get(tabs.get(to).size()-1);
@@ -231,6 +232,7 @@ public final class BrowserActivity extends Activity {
  private void disarmRelayTimeout(){if(relayTimeout!=null){relayHandler.removeCallbacks(relayTimeout);relayTimeout=null;}}
  private void requestRelay(boolean selectedOnly){
   if(relaying||clearing||inspecting||selected>1||!relayGuard.enabled())return;
+  if(pendingDraft!=null){tell("未送信の中継があります。「未送信を確認」で処理してください。");return;}
   final int from=selected,to=1-from;final WebView src=current();
   if(!relayOrigin(from,src.getUrl())){tell("公式チャット画面で使用してください");return;}
   if(tabs.get(to).isEmpty()||!relayOrigin(to,tabs.get(to).get(tabs.get(to).size()-1).getUrl())){
@@ -335,7 +337,7 @@ public final class BrowserActivity extends Activity {
  }
  private void showRelayOutcome(PendingDraft p,boolean clicked){
   new AlertDialog.Builder(this).setTitle(clicked?"送信操作を実行（未確認）":"入力済み・未送信")
-   .setMessage(clicked?"宛先で送信結果を確認してください。":"送信ボタンを確認できませんでした。画面で手動送信、または「未送信を確認」から再承認できます。")
+   .setMessage(clicked?"宛先で送信結果を確認してください。":"画面で手動送信するか、「未送信を確認」から再承認できます。手動送信後は未送信情報を破棄してください。")
    .setNegativeButton("閉じる",null)
    .setPositiveButton("履歴を記録",(d,i)->recordRelay(p.from,p.body,clicked?"送信操作・配送未確認":"入力済み・未送信")).show();
  }

@@ -62,6 +62,7 @@ jobs:
                 node --check "$RUNNER_TEMP/relay-js/script.js"
                 java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" "$write" "$flag" prepared > "$RUNNER_TEMP/relay-js/prepared.js"
                 node --check "$RUNNER_TEMP/relay-js/prepared.js"
+                node tests/prepared-relay-fixture.cjs "$RUNNER_TEMP/relay-js/prepared.js" "$tab" "$flag"
               done
             done
           done
