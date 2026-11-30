@@ -64,7 +64,7 @@ jobs:
       - name: Check approved relay JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/relay-js"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/relay-js" tests/stubs/org/json/JSONObject.java app/src/probe/java/com/colosseum/arena/RelayScripts.java app/src/probe/java/com/colosseum/arena/GrokScripts.java tests/RelayScriptsTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/relay-js" tests/stubs/org/json/JSONObject.java app/src/probe/java/com/colosseum/arena/RelayScripts.java app/src/probe/java/com/colosseum/arena/GrokScripts.java app/src/probe/java/com/colosseum/arena/DeepSeekScripts.java tests/RelayScriptsTest.java
           for tab in 0 1; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false auto > "$RUNNER_TEMP/relay-js/auto.js"
             node --check "$RUNNER_TEMP/relay-js/auto.js"
@@ -84,6 +84,14 @@ jobs:
               done
             done
           done
+          for mode in posted blank restore auto prepared; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 false false "$mode" > "$RUNNER_TEMP/relay-js/deep-$mode.js"
+            node --check "$RUNNER_TEMP/relay-js/deep-$mode.js"
+          done
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 true false > "$RUNNER_TEMP/relay-js/deep-write.js"
+          node --check "$RUNNER_TEMP/relay-js/deep-write.js"
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 false true prepared > "$RUNNER_TEMP/relay-js/deep-click.js"
+          node --check "$RUNNER_TEMP/relay-js/deep-click.js"
           for mode in posted blank restore auto prepared; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 3 false false "$mode" > "$RUNNER_TEMP/relay-js/grok-$mode.js"
             node --check "$RUNNER_TEMP/relay-js/grok-$mode.js"

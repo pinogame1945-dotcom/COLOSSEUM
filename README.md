@@ -84,3 +84,6 @@ Adds a fifth browser tab at https://chat.deepseek.com/ for manual login, UI chec
 
 ## v0.22.1 DeepSeek icon probe
 Read-only geometry of the primary composer icon (bounded numeric SVG shapes), fingerprint for comparing empty/draft/streaming/completed states, full safe class tokens and disabled attributes. Includes rendered offscreen controls and message key uniqueness counts without exporting key values. Allowlists only the literal DeepSeek path prefix `a`. No relay changes; fingerprints are diagnostic, not proof of action semantics.
+
+## v0.23 DeepSeek ARENA and compact browser
+DeepSeek joins selectable participants (physical index 4; Gemini remains probe-only). Exact observed SVG path and disabled CSS guard send; stop icon never clicked; latest paired rows, unique keys, virtual tail and footer controls gate candidate. Existing three-sample relay confirmation; bootstrap uses three samples for DeepSeek. Browser retains ARENA, STOP, tabs, back/reload/home and puts diagnostics, manual relay and settings in overflow. DeepSeek key stability, React input, virtual list scroll geometry, long/collapsed text and real WebView behavior require device validation. No automatic retries of clicks.
