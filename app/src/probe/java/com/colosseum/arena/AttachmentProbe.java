@@ -69,7 +69,7 @@ final class AttachmentProbe {
   chooserCount++;
   event("CHOOSER "+target+" mode="+(p==null?-1:p.getMode())+" capture="+(p!=null&&p.isCaptureEnabled())+" staged="+selected());
   String reason=!allowed.get()?"view_guard":!valid()?(file==null?"no_staged_file":"scope_changed"):callback!=null?"pending_callback":handed(tab)?"already_handed":p==null?"no_params":p.isCaptureEnabled()?"capture_request":(p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN&&p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)?"mode_unsupported":!accepts(p.getAcceptTypes())?"mime_rejected":"";
-  if(!reason.isEmpty()){event("CHOOSER "+target+" rejected "+reason);cb.onReceiveValue(null);tell("添付拒否: "+reason);return true;}
+  if(!reason.isEmpty()){event("CHOOSER "+target+" rejected "+reason);cb.onReceiveValue(null);if(!"view_guard".equals(reason))tell("添付拒否: "+reason);return true;}
   event("CHOOSER "+target+" confirmation");
   callback=cb;
   AlertDialog d=new AlertDialog.Builder(owner).setTitle(target+" に添付")
