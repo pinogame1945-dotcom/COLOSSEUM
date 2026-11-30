@@ -14,6 +14,33 @@ final class RelayScripts {
    const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||'').trim();
    const stopping=e=>/^(stop|stop generating|stop generation|stop response|停止|回答を停止|生成を停止)$/i.test(label(e))||['stop-button','stop-generating-button'].includes(e.getAttribute('data-testid'));
    const norm=s=>String(s||'').replace(/\\r\\n/g,'\\n').trim();
+   // ProseMirror renders adjacent paragraphs with extra layout newlines in innerText.
+   // Reconstruct only plain paragraph/div trees, preserving empty paragraphs and hard breaks.
+   const editorNorm=s=>norm(s).replace(/\\u00a0/g,' ');
+   const blockText=el=>{
+    const nodes=Array.from(el.childNodes||[]);
+    if(!nodes.length||!nodes.every(n=>n.nodeType===1&&['P','DIV'].includes(n.tagName)))return null;
+    const inline=n=>{
+     if(n.nodeType===3)return n.nodeValue||'';
+     if(n.nodeType!==1)return null;
+     if(n.tagName==='BR')return n.classList?.contains('ProseMirror-trailingBreak')?'':'\\n';
+     if(!['P','DIV','SPAN','B','STRONG','I','EM','U','S','CODE','A'].includes(n.tagName))return null;
+     if(n!==el&&['P','DIV'].includes(n.tagName)&&!nodes.includes(n))return null;
+     const parts=Array.from(n.childNodes||[]).map(inline);
+     return parts.some(x=>x===null)?null:parts.join('');
+    };
+    const blocks=nodes.map(inline);
+    return blocks.some(x=>x===null)?null:blocks.join('\\n');
+   };
+   const inspectDraft=(el,body)=>{
+    const raw=norm(el.isContentEditable?el.innerText:el.value),expected=norm(body);
+    const structural=el.isContentEditable?blockText(el):null;
+    const eq=s=>s!==null&&(norm(s)===expected||(el.isContentEditable&&editorNorm(s)===editorNorm(expected)));
+    const match=eq(raw)?'display':eq(structural)?'paragraphs':'none';
+    const countLines=s=>s===null?-1:(s.match(/\\n/g)||[]).length;
+    let at=0;while(at<raw.length&&at<expected.length&&raw[at]===expected[at])at++;
+    return {match,expected:expected.length,actual:raw.length,structural:structural===null?-1:norm(structural).length,expectedLines:countLines(expected),actualLines:countLines(raw),structuralLines:countLines(structural),diffAt:at};
+   };
    const scopes=list(document,"""+(tab==0?"'[data-thread-scroll-footer]'":"'[data-hatch-composer-root]'")+"""
    );
    const editorSelector="""+(tab==0?"'[data-composer-markdown][role=\"textbox\"][contenteditable=\"true\"], [data-composer-input] [role=\"textbox\"][contenteditable=\"true\"]'":"'textarea,[role=\"textbox\"][contenteditable=\"true\"]'")+"""
@@ -91,8 +118,9 @@ final class RelayScripts {
     if(!setter)return {status:'unsupported'};
     setter.call(el,body);el.dispatchEvent(new Event('input',{bubbles:true}));
    }
-   if(!el.isConnected||val()!==norm(body))return {status:'verify_failed'};
-   return {status:'filled'};
+   if(!el.isConnected)return {status:'verify_pending',reason:'editor_replaced'};
+   const check=inspectDraft(el,body);
+   return {status:check.match==='none'?'verify_pending':'filled',...check};
    """+"})()";
  }
  // One check per invocation; Java owns the bounded wait and issues at most one click.
@@ -103,14 +131,15 @@ final class RelayScripts {
    const fields=list(scope,editorSelector).filter(usable);
    if(fields.length!==1)return {status:'composer_ambiguous',count:fields.length,scopes:scopeCount,matching:matchingCount};
    const el=fields[0];
-   if(norm(el.isContentEditable?el.innerText:el.value)!==norm(body))return {status:'draft_changed'};
+   const check=inspectDraft(el,body);
+   if(check.match==='none')return {status:'draft_changed',...check};
    const candidates=list(scope,'button').filter(e=>/^(send|send message|送信|メッセージを送信)$/i.test(label(e))||e.getAttribute('data-testid')==='send-button');
    const enabled=candidates.filter(usable);
    if(candidates.length>1||enabled.length>1)return {status:'send_ambiguous',count:candidates.length,enabled:enabled.length};
    if(enabled.length!==1)return {status:'send_wait',count:candidates.length,enabled:enabled.length};
-   if(!click)return {status:'send_ready',count:1,enabled:1};
+   if(!click)return {status:'send_ready',count:1,enabled:1,...check};
    enabled[0].click();
-   return {status:'sent_click',count:1,enabled:1};
+   return {status:'sent_click',count:1,enabled:1,...check};
    """+"})()";
  }
 }

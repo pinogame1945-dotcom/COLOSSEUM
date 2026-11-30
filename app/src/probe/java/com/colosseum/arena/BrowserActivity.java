@@ -287,7 +287,7 @@ public final class BrowserActivity extends Activity {
    boolean released=relayGuard.releaseBeforeMutation(ticket,key,state);
    logRelay("fill "+state+" / "+body.length()+" chars"+relayCounts(result)+(released?" / retry_allowed":""));
    if(!sameTarget(to,dest,targetUrl)){stopRelay("target changed after fill");tell("画面が変わりました。入力状態を確認してください。");return;}
-   if("filled".equals(state)){
+   if("filled".equals(state)||"verify_pending".equals(state)){
     final PendingDraft p=new PendingDraft(from,to,dest,targetUrl,body,key);
     pendingDraft=p;
     if(send){armRelayTimeout(ticket,"send");relayHandler.postDelayed(()->checkPrepared(ticket,p,0),350);}
@@ -303,7 +303,10 @@ public final class BrowserActivity extends Activity {
   return !clearing&&!isFinishing()&&!isDestroyed()&&selected==tab&&top(tab,dest)&&url.equals(dest.getUrl())&&relayOrigin(tab,dest.getUrl());
  }
  private String relayCounts(JSONObject r){
-  return r.has("count")?" / candidates="+r.optInt("count")+" enabled="+r.optInt("enabled",-1)+" scopes="+r.optInt("scopes",-1)+" matching="+r.optInt("matching",-1):"";
+  String counts=r.has("count")?" / candidates="+r.optInt("count")+" enabled="+r.optInt("enabled",-1)+" scopes="+r.optInt("scopes",-1)+" matching="+r.optInt("matching",-1):"";
+  if(r.has("expected"))counts+=" / match="+r.optString("match")+" chars="+r.optInt("expected")+":"+r.optInt("actual")+":"+r.optInt("structural")+" lines="+r.optInt("expectedLines")+":"+r.optInt("actualLines")+":"+r.optInt("structuralLines")+" diffAt="+r.optInt("diffAt");
+  if(r.has("reason"))counts+=" / reason="+r.optString("reason");
+  return counts;
  }
  private void checkPrepared(long ticket,PendingDraft p,int attempt){
   if(!relayGuard.valid(ticket))return;
@@ -313,7 +316,7 @@ public final class BrowserActivity extends Activity {
    if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed during check");return;}
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
    logRelay("send check "+(attempt+1)+" / "+state+relayCounts(result));
-   if("send_wait".equals(state)&&attempt<7){
+   if(("send_wait".equals(state)||("draft_changed".equals(state)&&attempt<2))&&attempt<7){
     relayHandler.postDelayed(()->checkPrepared(ticket,p,attempt+1),300);
    }else if("send_ready".equals(state)){
     // Clear resumable state before dispatch: after a possible click, never retry.
@@ -445,7 +448,8 @@ public final class BrowserActivity extends Activity {
    later(()->eval(to,RelayScripts.autoRead(to),before->{
     if(!candidate(before)||!lastId[to].equals(before.optString("id"))){stopLive("宛先の発言が変化 "+NAMES[to]);return;}
     eval(to,RelayScripts.write(to,body,false),r->{
-     if(!"filled".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
+     logRelay("AUTO fill "+NAMES[to]+" / "+r.optString("status")+relayCounts(r));
+     if(!"filled".equals(r.optString("status"))&&!"verify_pending".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
      later(()->readyToSend(to,0),350);
     });
    }),400);
@@ -454,7 +458,8 @@ public final class BrowserActivity extends Activity {
    eval(to,RelayScripts.sendPrepared(to,body,false),r->{
     String state=r.optString("status");
     if("send_wait".equals(state)&&attempt<7){later(()->readyToSend(to,attempt+1),300);return;}
-    if(!"send_ready".equals(state)){stopLive("未送信 "+state);return;}
+    if(!"send_ready".equals(state)){stopLive("未送信 "+state+relayCounts(r));return;}
+    logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
     eval(to,RelayScripts.sendPrepared(to,body,true),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){stopLive("送信結果不明 "+clicked.optString("status"));return;}
      sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";deadline=android.os.SystemClock.elapsedRealtime()+180000L;

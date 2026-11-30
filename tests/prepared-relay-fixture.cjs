@@ -6,12 +6,12 @@ const code=fs.readFileSync(process.argv[2],'utf8');
 const tab=Number(process.argv[3]);
 const click=process.argv[4]==='true';
 const body='line 1\nline 2';
-function run({draft=body,buttons=1,disabled=false,busy=false,scopes=1,editors=1,origin=true}={}){
+function run({draft=body,blocks=null,buttons=1,disabled=false,busy=false,scopes=1,editors=1,origin=true}={}){
  let clicks=0;
  function element(attrs={},extra={}){
   return {isConnected:true,disabled:false,readOnly:false,getClientRects:()=>[{}],getAttribute:k=>attrs[k]??null,...extra};
  }
- const editor=element({},tab===0?{isContentEditable:true,innerText:draft}:{isContentEditable:false,value:draft});
+ const editor=element({},tab===0?{isContentEditable:true,innerText:draft,childNodes:blocks||[]}:{isContentEditable:false,value:draft});
  const sends=Array.from({length:buttons},()=>element({'aria-label':'送信'},{disabled,click:()=>clicks++}));
  const stop=element({'aria-label':'停止'});
  const scope=element({}, {querySelectorAll:s=>s==='button'?[...sends,...(busy?[stop]:[])]:Array.from({length:editors},()=>editor)});
@@ -28,4 +28,10 @@ assert.deepEqual(run({busy:true}),{status:'generating',clicks:0});
 assert.deepEqual(run({scopes:2}),{status:'composer_missing',clicks:0});
 assert.deepEqual(run({editors:2}),{status:'composer_ambiguous',clicks:0});
 assert.deepEqual(run({origin:false}),{status:'origin',clicks:0});
+if(tab===0){
+ const p=text=>({nodeType:1,tagName:'P',childNodes:[{nodeType:3,nodeValue:text}]});
+ assert.deepEqual(run({draft:'line 1\n\nline 2',blocks:[p('line 1'),p('line 2')]}),{status:click?'sent_click':'send_ready',clicks:click?1:0});
+ assert.deepEqual(run({draft:'line 1\n\nline 3',blocks:[p('line 1'),p('line 3')]}),{status:'draft_changed',clicks:0});
+ assert.deepEqual(run({draft:'line 1\n\nline 2',blocks:[p('line 1'),p(''),p('line 2')]}),{status:'draft_changed',clicks:0});
+}
 console.log('PASS offline prepared draft tests',tab,click);

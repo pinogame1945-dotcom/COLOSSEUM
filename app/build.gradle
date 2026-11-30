@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.colosseum.arena'
  compileSdk 35
- defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 12; versionName '0.12.0-live-prompt-check' }
+ defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 13; versionName '0.13.0-multiline-check' }
  if (System.getenv('COLOSSEUM_SIGN_STORE')) {
   signingConfigs {
    debug {

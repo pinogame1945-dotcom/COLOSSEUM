@@ -69,6 +69,8 @@ jobs:
               done
             done
           done
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"
+          node tests/long-draft-fixture.cjs "$RUNNER_TEMP/relay-js/long.js"
       - name: Check DOM inspector JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/dom-test"
