@@ -3,6 +3,17 @@ import java.net.URI;
 import java.util.Locale;
 import java.util.ArrayList;
 final class ThreadLocation {
+ static boolean liveOnly(int tab,String raw){
+  if(raw==null||raw.length()>4096)return false;
+  try{
+   URI u=new URI(raw);String h=u.getHost(),path=u.getPath();
+   if(!"https".equalsIgnoreCase(u.getScheme())||h==null||u.getRawUserInfo()!=null||u.getPort()!=-1&&u.getPort()!=443||path==null)return false;
+   h=h.toLowerCase(Locale.ROOT);
+   if(tab!=1||!h.equals("muse.ai")&&!h.endsWith(".muse.ai"))return false;
+   if(path.matches("(?i).*/(auth|oauth|oauth2|login|logout|signin|signup|callback|account|settings|billing|payment|reset|verify|token|session|share|invite)(/.*)?"))return false;
+   return !path.equals("/")&&!path.isEmpty()||u.getRawQuery()!=null||u.getRawFragment()!=null;
+  }catch(Exception e){return false;}
+ }
  static String safe(int tab,String raw){
   if(raw==null||raw.length()>2048)return "";
   try{

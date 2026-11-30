@@ -39,6 +39,7 @@ public final class BrowserActivity extends Activity {
  private Spinner arenaTarget;
  private Button arenaPause,arenaStart,arenaSend;
  private boolean arenaOpen=false;
+ private String lastAutoOutcome="停止中";
  private String arenaRenderedKey="";
  private final String[] restored={"","",""};
  private static final class PendingDraft {
@@ -183,7 +184,7 @@ public final class BrowserActivity extends Activity {
  }
  @Override public void onActionModeStarted(ActionMode mode){
   super.onActionModeStarted(mode);
-  if(live==null&&!clearing&&selected<2&&frame!=null&&!tabs.get(selected).isEmpty()){
+  if(live==null&&!arenaOpen&&!clearing&&selected<2&&frame!=null&&!tabs.get(selected).isEmpty()){
    mode.getMenu().add("AIへ中継").setOnMenuItemClickListener(item->{requestRelay(true);return true;});
   }
  }
@@ -381,7 +382,9 @@ public final class BrowserActivity extends Activity {
    if(tabs.get(i).isEmpty())return "";
    WebView v=tabs.get(i).get(tabs.get(i).size()-1);
    String url=v.getUrl();
-   key[i]=ThreadLocation.safe(i,url==null?restored[i]:url);
+   String actual=url==null?restored[i]:url;
+   key[i]=ThreadLocation.safe(i,actual);
+   if(key[i].isEmpty()&&ThreadLocation.liveOnly(i,actual))key[i]=actual;
    if(key[i].isEmpty())return "";
   }
   return RelayGuard.fingerprint(key[0],key[1],"arena","pair");
@@ -433,9 +436,10 @@ public final class BrowserActivity extends Activity {
  private void refreshArena(){
   if(arenaState==null)return;
   String key=activePair();
-  String msg=live==null?(key.isEmpty()?"BROWSERで両AIの会話を開いてください":"停止中・STARTまたは発言"):autoStatus.getText().toString();
+  String msg=live==null?(key.isEmpty()?"BROWSERで両AIの会話を開いてください":lastAutoOutcome+" / STARTまたは発言"):autoStatus.getText().toString();
   if(live!=null&&live.queue.pending())msg+=" / YOU予約あり";
   if(live!=null&&live.pauseRequested)msg+=" / PAUSE予約";
+  if(!key.isEmpty()&&live==null){for(int i=0;i<2;i++){String u=tabs.get(i).get(tabs.get(i).size()-1).getUrl();if(u!=null&&ThreadLocation.safe(i,u).isEmpty())msg+=" / "+displayName(i)+" 復元未対応";}}
   arenaState.setText(msg);arenaStart.setEnabled(live==null&&!key.isEmpty());arenaPause.setEnabled(live!=null);
   arenaPause.setText(live!=null&&live.pauseRequested?"RESUME":"PAUSE");
   arenaSend.setEnabled(!key.isEmpty()&&(live==null||!live.queue.pending()));
@@ -465,7 +469,7 @@ public final class BrowserActivity extends Activity {
   LiveRelay run=live;
   int remaining=6-run.sent-(run.dispatching?1:0);
   if(!run.queue.offer(body,target,remaining,1-run.who)){tell("予約済み、または残り送信回数が不足しています");return;}
-  arenaDraft.setText("");run.update("YOUの発言を予約");if(run.atBoundary)run.advance();
+  arenaDraft.setText("");run.humanClickIssued=false;run.update("YOUの発言を予約");if(run.atBoundary)run.advance();
  }
 
  private void startLive(){startLive(null,-1);}
@@ -495,7 +499,14 @@ public final class BrowserActivity extends Activity {
   live=null;old.handler.removeCallbacksAndMessages(null);
   autoStart.setEnabled(true);autoStatus.setText("AUTO: "+why+" / "+old.sent+"/6");
   logRelay("AUTO STOP "+why+" / "+old.sent+"/6");
-  if(old.queue.pending()&&arenaDraft.length()==0)arenaDraft.setText(old.queue.text());
+  lastAutoOutcome=why+" / "+old.sent+"/6";
+  if(old.queue.pending()){
+   if(!old.humanClickIssued&&old.pair.equals(pairKey())&&arenaDraft.length()==0){
+    arenaDraft.setText(old.queue.text());arenaTarget.setSelection(old.queue.target()+1);
+   }else{
+    appendHistory(old.pair,"YOU",old.queue.text(),"予約終了・未送信または送信状態不明（再送前に確認）","cancel:"+System.currentTimeMillis());
+   }
+  }
   refreshArena();
   LiveRelayService.finish(this);
   if(!isFinishing()&&!isDestroyed()&&!tabs.get(selected).isEmpty())attach();
@@ -503,7 +514,7 @@ public final class BrowserActivity extends Activity {
  private final class LiveRelay {
   final WebView[] pages;final String[] urls;final int first;final String pair;
   final HumanQueue queue=new HumanQueue();
-  boolean pauseRequested=false,atBoundary=false,dispatching=false;
+  boolean pauseRequested=false,atBoundary=false,dispatching=false,humanClickIssued=false;
   String latest="",dispatchAuthor="",humanKey=""; int humanSerial=0;
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
   final String[] lastId={"",""},lastUserId={"",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
@@ -574,7 +585,7 @@ public final class BrowserActivity extends Activity {
    if(queue.pending()){
     int to=queue.next();
     String human=queue.text();
-    if(humanKey.isEmpty())humanKey="you:"+System.currentTimeMillis()+":"+(++humanSerial);
+    if(humanKey.isEmpty()){humanKey="you:"+System.currentTimeMillis()+":"+(++humanSerial);humanClickIssued=false;}
     dispatchAuthor="YOU";
     // Deliver the human prompt to each selected AI sequentially. Carry the latest other-AI answer as context.
     String context=to!=who&&!latest.isEmpty()?"["+displayName(who)+"]\n"+latest+"\n\n":"";
@@ -605,9 +616,10 @@ public final class BrowserActivity extends Activity {
     if("send_wait".equals(state)&&attempt<7){later(()->readyToSend(to,attempt+1),300);return;}
     if(!"send_ready".equals(state)){stopLive("未送信 "+state+relayCounts(r));return;}
     logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
+    if("YOU".equals(dispatchAuthor))humanClickIssued=true;
     eval(to,RelayScripts.sendPrepared(to,body,true),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){stopLive("送信結果不明 "+clicked.optString("status"));return;}
-     if("YOU".equals(dispatchAuthor)){appendHistory(pair,"YOU",queue.text(),"送信操作・"+displayName(to),humanKey+":"+to);queue.sent();if(!queue.pending())humanKey="";}
+     if("YOU".equals(dispatchAuthor)){appendHistory(pair,"YOU",queue.text(),"送信操作・"+displayName(to),humanKey+":"+to);queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
      dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
      update(NAMES[to]+" 回答待ち（送信操作済み）");later(()->waitReply(false),2000);
     });
