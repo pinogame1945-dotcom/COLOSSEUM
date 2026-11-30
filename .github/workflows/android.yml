@@ -56,6 +56,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/relay-js"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/relay-js" tests/stubs/org/json/JSONObject.java app/src/probe/java/com/colosseum/arena/RelayScripts.java tests/RelayScriptsTest.java
           for tab in 0 1; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false auto > "$RUNNER_TEMP/relay-js/auto.js"
+            node --check "$RUNNER_TEMP/relay-js/auto.js"
             for write in false true; do
               for flag in false true; do
                 java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" "$write" "$flag" > "$RUNNER_TEMP/relay-js/script.js"

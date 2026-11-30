@@ -362,7 +362,7 @@ public final class BrowserActivity extends Activity {
    .setNegativeButton("取消",null).setPositiveButton("START",(d,i)->{
     if(live!=null||relaying||inspecting||clearing||selected!=from||!top(0,pages[0])||!top(1,pages[1])||!urls[0].equals(pages[0].getUrl())||!urls[1].equals(pages[1].getUrl()))return;
     live=new LiveRelay(pages,urls,from);autoStart.setEnabled(false);attach();live.update("常駐サービス起動中");
-    try{LiveRelayService.launch(this);}catch(Exception e){stopLive("常駐サービス起動失敗");}
+    try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
    }).show();
  }
  void liveServiceReady(){if(live!=null)live.begin();}
@@ -433,9 +433,12 @@ public final class BrowserActivity extends Activity {
   String canonical(String s){return s.replaceAll("\\s+"," ").trim();}
   void fill(int to){
    update(NAMES[who]+" → "+NAMES[to]+" 入力");select(to);
-   later(()->eval(to,RelayScripts.write(to,body,false),r->{
-    if(!"filled".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
-    later(()->readyToSend(to,0),350);
+   later(()->eval(to,RelayScripts.autoRead(to),before->{
+    if(!candidate(before)||!lastId[to].equals(before.optString("id"))){stopLive("宛先の発言が変化 "+NAMES[to]);return;}
+    eval(to,RelayScripts.write(to,body,false),r->{
+     if(!"filled".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
+     later(()->readyToSend(to,0),350);
+    });
    }),400);
   }
   void readyToSend(int to,int attempt){

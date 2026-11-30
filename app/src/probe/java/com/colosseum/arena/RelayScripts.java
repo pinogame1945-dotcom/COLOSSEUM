@@ -42,7 +42,7 @@ final class RelayScripts {
    const state=last.querySelector('[data-talvt-turn-state]');
    if(!state||state.getAttribute('data-talvt-turn-state')!=='complete')return {status:'turn_not_complete'};
    const text=norm(bodies[0].innerText);
-   const users=list(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]'));
+   const users=auto?list(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]')):[];
    const user=users.length===1?norm(users[0].innerText):'';
    const marker=bodies[0].querySelector('[data-chatgpt-selection-message-id]');
    return text?{status:'ok',text,kind:'candidate',id:marker?.getAttribute('data-chatgpt-selection-message-id')||'',user}:{status:'no_reply'};
@@ -60,7 +60,7 @@ final class RelayScripts {
    if(!bodies.length)return {status:'response_missing'};
    const text=norm(bodies.map(e=>e.innerText||'').join('\\n\\n'));
    const previous=items[items.length-2];
-   const user=previous?.getAttribute('data-message-role')==='user'?norm(previous.innerText):'';
+   const user=auto&&previous?.getAttribute('data-message-role')==='user'?norm(previous.innerText):'';
    return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user}:{status:'no_reply'};
    """)+"})()";
  }
