@@ -46,6 +46,8 @@ public final class BrowserActivity extends Activity {
  private boolean attachmentAttemptActive=false;
  private int imageReadyMask=0;
  private boolean attachmentDiagnosticOpen=false;
+ private DirectImageRun directImageRun;
+ private boolean directBlocked=false;
  private String attachmentStage="";
  private void attachmentStage(String stage){attachmentStage=stage;if(status!=null&&!tabs.get(selected).isEmpty())refresh();}
  private final String[] attachmentBaseline={"",""};
@@ -94,7 +96,7 @@ public final class BrowserActivity extends Activity {
   LinearLayout row=new LinearLayout(this);
   for(int i=0;i<NAMES.length;i++){
    final int n=i;tabs.add(new ArrayList<>());inspectionStates.add(new ArrayList<>());
-   buttons[i]=button(row,NAMES[i],()->{if(attachmentSequence>=0&&n!=attachmentSequence){tell("添付処理中。"+displayName(attachmentSequence)+" の確認を完了するかSTOPしてください");return;}select(n);});buttons[i].setMinWidth(0);buttons[i].setMinimumWidth(0);buttons[i].setPadding(2,0,2,0);buttons[i].setTextSize(11);
+   buttons[i]=button(row,NAMES[i],()->{if(directImageRun!=null){tell("ファイル添付中。STOPで中止できます");return;}if(attachmentSequence>=0&&n!=attachmentSequence){tell("添付処理中。"+displayName(attachmentSequence)+" の確認を完了するかSTOPしてください");return;}select(n);});buttons[i].setMinWidth(0);buttons[i].setMinimumWidth(0);buttons[i].setPadding(2,0,2,0);buttons[i].setTextSize(11);
    results[i]=getPreferences(MODE_PRIVATE).getString("result"+i,"未判定");
   }
   root.addView(row);status=label("",12);root.addView(status);
@@ -137,13 +139,13 @@ public final class BrowserActivity extends Activity {
   });
   w.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){if(https(req.getUrl().toString()))return false;if(req.isForMainFrame())note(tab,v,"HTTPS以外の遷移を停止");return true;}
-   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){flight.record("PAGE START "+NAMES[tab]);if(tab==4)flight.navigation(v);if(tab<2&&attachments.selected()&&top(tab,v)){attachments.clear();resetAttachmentSequence();refreshArena();tell("会話の再読込により添付試験を停止");}if(live!=null&&Participants.has(live.mask,tab))stopLive("ページ遷移");note(tab,v,"読込中");}
+   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){flight.record("PAGE START "+NAMES[tab]);if(tab==4)flight.navigation(v);if(tab<2&&attachments.selected()&&top(tab,v)){if(directImageRun!=null)directImageRun.fail("ページ遷移");else{attachments.clear();resetAttachmentSequence();refreshArena();tell("会話の再読込により添付試験を停止");}}if(live!=null&&Participants.has(live.mask,tab))stopLive("ページ遷移");note(tab,v,"読込中");}
    @Override public void onPageFinished(WebView v,String url){flight.record("PAGE FINISH "+NAMES[tab]);rememberThread(tab,v,url);if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");checkRoomLoaded();CookieManager.getInstance().flush();}
    @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){rememberThread(tab,v,url);}
    @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())note(tab,v,"エラー "+e.getErrorCode());}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse res){if(req.isForMainFrame())note(tab,v,"エラー HTTP "+res.getStatusCode());}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();note(tab,v,"TLSエラー: 中止");}
-   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){flight.record("RENDER GONE "+NAMES[tab]+" crash="+detail.didCrash()+" priority="+detail.rendererPriorityAtExit());if(live!=null&&Participants.has(live.mask,tab))stopLive("WebView終了");if(bootstrap!=null&&Participants.has(bootstrap.mask,tab))finishBootstrap("WebView終了");detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if((tab==0||tab==1)&&attachments.busy()){attachments.clear();resetAttachmentSequence();refreshAttachment();}if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){flight.record("RENDER GONE "+NAMES[tab]+" crash="+detail.didCrash()+" priority="+detail.rendererPriorityAtExit());if(live!=null&&Participants.has(live.mask,tab))stopLive("WebView終了");if(bootstrap!=null&&Participants.has(bootstrap.mask,tab))finishBootstrap("WebView終了");detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if((tab==0||tab==1)&&attachments.busy()){if(directImageRun!=null)directImageRun.fail("描画プロセス終了");else{attachments.clear();resetAttachmentSequence();refreshAttachment();}}if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
   });
   w.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
@@ -808,7 +810,7 @@ public final class BrowserActivity extends Activity {
   creationDetail.setText(job.name+"\n"+job.status+"\n画面を離れても常駐サービスで継続（アプリ終了時は停止）");
  }
  private void showArena(boolean show){cancelTapInspection();
-  if(arenaPanel==null)return;arenaOpen=show;arenaPanel.setVisibility(show?View.VISIBLE:View.GONE);if(!show&&creationPanel!=null)creationPanel.setVisibility(View.GONE);
+  if(arenaPanel==null)return;if(!show&&directImageRun!=null){tell("ファイル添付中。STOPで中止できます");return;}arenaOpen=show;arenaPanel.setVisibility(show?View.VISIBLE:View.GONE);if(!show&&creationPanel!=null)creationPanel.setVisibility(View.GONE);
   getPreferences(MODE_PRIVATE).edit().putBoolean("arena_open",show).apply();
   if(show){checkRoomLoaded();refreshArena();renderArena(true);}else restoreProbe=null;
  }
@@ -825,9 +827,11 @@ public final class BrowserActivity extends Activity {
   if(!key.isEmpty()&&live==null&&!loadingRoom){for(int i:members()){if(tabs.get(i).isEmpty())continue;String u=tabs.get(i).get(tabs.get(i).size()-1).getUrl();if(u!=null&&ThreadLocation.safe(i,u).isEmpty())msg+=" / "+displayName(i)+" 復元未対応";}}
   if(restoreBlocked)msg=lastAutoOutcome;
   if(targetMask!=roomMask){targetMask=roomMask;ArrayList<String> labels=new ArrayList<>();labels.add("ALL");for(int ai:members())labels.add(displayName(ai));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(adapter);}
+  if(directImageRun!=null)msg="ファイル一括添付 / "+directImageRun.stage;else if(directBlocked)msg="ファイル添付停止：公式画面を確認して添付解除";
+  arenaDraft.setEnabled(directImageRun==null);arenaTarget.setEnabled(directImageRun==null);
   arenaState.setText(msg);renderCreation();arenaStart.setEnabled(!attachments.busy()&&live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches());arenaPause.setEnabled(live!=null);
   arenaPause.setText(live!=null&&live.pauseRequested?"RESUME":"PAUSE");
-  arenaSend.setEnabled((!attachments.busy()||imageSendAllowed())&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()&&(live==null||!live.queue.pending()));
+  arenaSend.setEnabled((!attachments.busy()||imageSendAllowed()||directImageAllowed())&&directImageRun==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()&&(live==null||!live.queue.pending()));
   if(arenaOpen&&!key.equals(arenaRenderedKey))renderArena(true);
  }
  private void renderArena(boolean scrollEnd){
@@ -864,10 +868,10 @@ public final class BrowserActivity extends Activity {
  private void refreshAttachment(){
   if(attachmentLabel==null)return;
   attachmentLabel.setVisibility(attachments.selected()?View.VISIBLE:View.GONE);
-  attachmentLabel.setText(attachments.selected()?"添付： "+attachments.name()+" / "+(attachments.image()?"プレビュー検出 "+Integer.bitCount(imageReadyMask):"目視確認 "+Integer.bitCount(attachmentVerified))+"/2（タップで操作）":"");
+  attachmentLabel.setText(attachments.selected()?"添付： "+attachments.name()+" / "+("プレビュー検出 "+Integer.bitCount(imageReadyMask))+"/2（タップで操作）":"");
  }
  private void attachmentMenu(){
-  if(inspecting||attachmentScope().isEmpty()){tell("ChatGPT・モガドールのARENAで停止中に使用してください");return;}
+  if(directImageRun!=null){tell("ファイル添付中。STOPで中止できます");return;}if(inspecting||attachmentScope().isEmpty()){tell("ChatGPT・モガドールのARENAで停止中に使用してください");return;}
   if(!attachments.selected()){resetAttachmentSequence();attachments.pick();return;}
   new AlertDialog.Builder(this).setTitle("添付検証 / "+attachments.name()).setItems(new String[]{"ChatGPTを開く","モガドールを開く","別ファイルを選択","添付を解除","両AIへ順次添付（試験）"},(d,i)->{
    if(i==3){attachments.clear();resetAttachmentSequence();refreshArena();return;}if(!attachments.valid()){attachments.clear();resetAttachmentSequence();refreshArena();return;}
@@ -875,7 +879,7 @@ public final class BrowserActivity extends Activity {
   }).setNegativeButton("閉じる",null).show();
  }
 
- private void resetAttachmentSequence(){attachmentTicket++;attachmentAttemptActive=false;attachmentSequence=-1;attachmentVerified=0;imageReadyMask=0;attachmentStage="";java.util.Arrays.fill(attachmentBaseline,"");}
+ private void resetAttachmentSequence(){DirectImageRun old=directImageRun;directImageRun=null;if(old!=null)old.cleanup();directBlocked=false;attachmentTicket++;attachmentAttemptActive=false;attachmentSequence=-1;attachmentVerified=0;imageReadyMask=0;attachmentStage="";java.util.Arrays.fill(attachmentBaseline,"");}
  private void cancelAttachmentTrial(){if(!attachments.busy()&&!attachmentAttemptActive)return;resetAttachmentSequence();attachments.clear();refreshArena();tell("添付試験停止。公式画面に残った添付・下書きを確認してください");}
  private boolean attachmentChooserGuard(int tab,WebView w,String url){
   String reason=tab<0||tab>1?"unsupported":arenaOpen?"arena_open":!activityForeground?"background":selected!=tab?"wrong_tab":!top(tab,w)?"wrong_view":url==null||!url.equals(w.getUrl())||!relayOrigin(tab,url)?"origin_or_url":attachmentSequence>=0&&attachmentSequence!=tab?"sequence_target_"+attachmentSequence:attachmentSequence>=0&&attachmentBaseline[tab].isEmpty()?"baseline_pending":"";
@@ -894,7 +898,7 @@ public final class BrowserActivity extends Activity {
     attachmentSequence=0;attachmentVerified=0;imageReadyMask=0;openAttachmentTarget(0);
    }).show();
  }
- private boolean imageSendAllowed(){return attachments.image()&&attachments.valid()&&imageReadyMask==3&&attachmentSequence<0&&!attachmentAttemptActive&&!attachments.chooserPending();}
+ private boolean imageSendAllowed(){return !directBlocked&&attachments.selected()&&attachments.valid()&&imageReadyMask==3&&attachmentSequence<0&&!attachmentAttemptActive&&!attachments.chooserPending();}
  private void openAttachmentTarget(int tab){
   select(tab);showArena(false);final int ticket=attachmentTicket;
   attachmentStage("添付前確認中");attachments.note("SEQUENCE target "+displayName(tab));
@@ -903,7 +907,7 @@ public final class BrowserActivity extends Activity {
  private void tryAttachment(){
   if(selected>1||arenaOpen||tabs.get(selected).isEmpty()||inspecting||attachmentAttemptActive||attachments.chooserPending()||!attachments.valid()){tell("停止中の添付先を開いてください");return;}
   final int tab=selected;final WebView w=current();final String url=w.getUrl();
-  if(!attachmentView(tab,w,url)||attachments.handed(tab)||(attachmentSequence>=0&&attachmentSequence!=tab)){attachments.note("BASELINE view blocked "+displayName(tab));tell("添付先不一致または受け渡し済み");return;}
+  if(directImageRun!=null||!attachmentView(tab,w,url)||attachments.handed(tab)||(attachmentSequence>=0&&attachmentSequence!=tab)){attachments.note("BASELINE view blocked "+displayName(tab));tell("添付先不一致または受け渡し済み");return;}
   final int ticket=++attachmentTicket;attachmentAttemptActive=true;attachmentBaseline[tab]="";attachmentStage("添付前確認中");
   attachments.note("BASELINE begin "+displayName(tab));
   final boolean[] done={false};
@@ -944,7 +948,7 @@ public final class BrowserActivity extends Activity {
   });}catch(RuntimeException e){done[0]=true;tapHandler.removeCallbacks(timeout);attachments.note("PREVIEW exception");tell("プレビュー解析失敗");}
  }
  private void confirmAttachmentPreview(){
-  if(attachmentSequence>=0&&selected!=attachmentSequence){openAttachmentTarget(attachmentSequence);return;}
+  if(directImageRun!=null){tell("ファイル一括添付中");return;}if(attachmentSequence>=0&&selected!=attachmentSequence){openAttachmentTarget(attachmentSequence);return;}
   if(selected>1||tabs.get(selected).isEmpty()||attachments.chooserPending())return;
   if(attachmentSequence==selected&&!attachments.handed(selected)){tryAttachment();return;}
   final int tab=selected;final WebView w=current();final String url=w.getUrl();
@@ -980,12 +984,132 @@ public final class BrowserActivity extends Activity {
   });}catch(RuntimeException e){done[0]=true;tapHandler.removeCallbacks(timeout);inspecting=false;tell("添付解析失敗");}
  }
 
+ private boolean directImageAllowed(){
+  return !directBlocked&&directImageRun==null&&attachmentSequence<0&&!attachmentAttemptActive&&!attachments.chooserPending()&&attachments.selected()&&attachments.valid()&&!attachments.handed(0)&&!attachments.handed(1)&&relayGuard.enabled();
+ }
+ private void beginDirectImage(String body){
+  if(!directImageAllowed()||!arenaOpen||!activityForeground||inspecting)return;
+  if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},711);tell("通知を許可してから再送信してください");return;}
+  final String key=attachmentScope();final int approvedRounds=rounds,approvedStart=effectiveStart();
+  new AlertDialog.Builder(this).setTitle("ファイルを両AIに共有して議論")
+   .setMessage(attachments.name()+"\nChatGPT・モガドールの現在の会話へ原本ファイルをアップロードし、入力した発言を送信します。ファイル形式・容量は各AIの対応範囲および端末の空き容量に依存します。各AIの既存添付・下書きは空にしてください。\n"+(rounds==0?"STOPまで":"最大"+(rounds*2)+"送信")+"。会話本文を端末に記録しAI間で共有します。利用条件上の許可は未確認です。")
+   .setNegativeButton("取消",null).setPositiveButton("共有して開始",(d,i)->{
+    if(!directImageAllowed()||!arenaOpen||!activityForeground||!key.equals(attachmentScope())||rounds!=approvedRounds||effectiveStart()!=approvedStart||!body.equals(arenaDraft.getText().toString().trim())||arenaTarget.getSelectedItemPosition()!=0)return;
+    directImageRun=new DirectImageRun(body,key,approvedRounds,approvedStart);directImageRun.begin();
+   }).show();
+ }
+ private final class DirectImageRun{
+  final String body,key;final int approvedRounds,approvedStart;
+  final WebView[] pages={tabs.get(0).get(tabs.get(0).size()-1),tabs.get(1).get(tabs.get(1).size()-1)};
+  final String[] urls={pages[0].getUrl(),pages[1].getUrl()};
+  final String token="__colosseum_"+java.util.UUID.randomUUID().toString().replace("-","");
+  final String filename=attachments.originalName(),mime=attachments.mime();final Uri approvedUri=attachments.directUri();
+  volatile java.io.InputStream stream;long size=0;boolean eof=false;
+  boolean attempted=false;String stage="原本読込";
+  DirectImageRun(String b,String k,int r,int f){body=b;key=k;approvedRounds=r;approvedStart=f;}
+  boolean active(){return directImageRun==this;}
+  boolean valid(){
+   if(!active())return false;
+   if(isFinishing()||isDestroyed()||!arenaOpen||!activityForeground||!attachments.valid()||!key.equals(attachmentScope())||rounds!=approvedRounds||effectiveStart()!=approvedStart||!relayGuard.enabled()||!body.equals(arenaDraft.getText().toString().trim())||arenaTarget.getSelectedItemPosition()!=0){fail("状態変更");return false;}
+   for(int t=0;t<2;t++)if(!top(t,pages[t])||!urls[t].equals(pages[t].getUrl())||!relayOrigin(t,urls[t])){fail("宛先変更");return false;}return true;
+  }
+  void update(String s){stage=s;attachments.note("DIRECT "+s);refreshArena();}
+  void fail(String reason){
+   if(!active())return;
+   attachments.note("DIRECT STOP "+reason);directImageRun=null;cleanup();directBlocked=attempted;lastAutoOutcome="ファイル一括添付停止: "+reason;
+   refreshArena();tell(lastAutoOutcome+(attempted?" / 公式画面の残存添付を確認してください":" / 手動添付も利用可能"));
+  }
+  void begin(){
+   update("原本読込");
+   preflight(0);
+  }
+  void eval(int tab,String js,java.util.function.Consumer<JSONObject> next){
+   if(!valid())return;
+   final boolean[] done={false};
+   Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;fail("WebView応答なし "+displayName(tab));}};
+   tapHandler.postDelayed(timeout,12000);
+   try{trackedEval(tab,pages[tab],"DIRECT_IMAGE",js,v->{if(done[0])return;done[0]=true;tapHandler.removeCallbacks(timeout);if(valid())next.accept(relayResult(v));});}
+   catch(RuntimeException e){done[0]=true;tapHandler.removeCallbacks(timeout);fail("WebView例外 "+displayName(tab));}
+  }
+  void switchTo(int tab,Runnable next){
+   if(!valid())return;select(tab);tapHandler.postDelayed(()->{if(valid()&&selected==tab)next.run();else if(active())fail("タブ変更");},450);
+  }
+  void preflight(int tab){
+   update(displayName(tab)+" 添付前確認");
+   switchTo(tab,()->eval(tab,script(tab,"init",""),r->{
+    if(!"direct_ready".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
+    if(tab==0)preflight(1);else readNext();
+   }));
+  }
+  String script(int tab,String op,String chunk){return RelayScripts.directFile(tab,urls[tab],token,filename,mime,chunk,op,size);}
+  void cleanup(){
+   final java.io.InputStream old=stream;stream=null;
+   if(old!=null)new Thread(()->{try{old.close();}catch(Exception ignored){}},"colosseum-file-close").start();
+   for(int t=0;t<2;t++){try{if(top(t,pages[t])&&urls[t].equals(pages[t].getUrl())&&relayOrigin(t,urls[t]))pages[t].evaluateJavascript(script(t,"clear",""),null);}catch(RuntimeException ignored){}}
+  }
+  void readNext(){
+   if(!valid())return;
+   final java.io.InputStream previous=stream;
+   final boolean[] done={false};
+   Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;fail("原本読込タイムアウト");}};
+   tapHandler.postDelayed(timeout,30000);
+   new Thread(()->{
+    java.io.InputStream in=previous;
+    try{
+     if(in==null)in=attachments.openDirect(approvedUri);
+     final java.io.InputStream opened=in;
+     byte[] bytes=new byte[128*1024];int n=in.read(bytes);
+     final int count=n;final String encoded=n>0?android.util.Base64.encodeToString(bytes,0,n,android.util.Base64.NO_WRAP):"";
+     runOnUiThread(()->{
+      if(done[0]||!active()){try{opened.close();}catch(Exception ignored){}return;}
+      done[0]=true;tapHandler.removeCallbacks(timeout);stream=opened;if(!valid())return;
+      if(count<0){eof=true;deliver(0);return;}
+      if(count==0){readNext();return;}
+      size+=count;stage="原本転送 "+(size/1024)+" KiB";refreshArena();sendChunk(0,encoded);
+     });
+    }catch(Exception e){if(in!=null)try{in.close();}catch(Exception ignored){}runOnUiThread(()->{if(!done[0]){done[0]=true;tapHandler.removeCallbacks(timeout);fail("原本読込失敗");}});}
+   },"colosseum-file-chunk").start();
+  }
+  void sendChunk(int tab,String encoded){
+   eval(tab,script(tab,"chunk",encoded),r->{
+    if(!"chunk_ok".equals(r.optString("status"))||r.optLong("size",-1)!=size){fail(displayName(tab)+" chunk_failed");return;}
+    if(tab==0)sendChunk(1,encoded);else readNext();
+   });
+  }
+  void deliver(int tab){
+   update(displayName(tab)+" 原本受け渡し");
+   switchTo(tab,()->{
+    if(!valid())return;
+    attempted=true;attachments.markDirectAttempt(tab);
+    eval(tab,script(tab,"deliver",""),r->{
+     if(!"direct_dispatched".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
+     poll(tab,0,0);
+    });
+   });
+  }
+  void poll(int tab,int attempt,int stable){
+   if(!valid())return;if(attempt>=180){fail(displayName(tab)+" プレビュー未確認");return;}
+   eval(tab,script(tab,"preview",""),r->{
+    int count="ok".equals(r.optString("status"))&&"preview_ready".equals(r.optString("imageState"))?stable+1:0;
+    stage=displayName(tab)+" 添付確認 "+count+"/3";refreshArena();
+    if(count>=3){imageReadyMask|=1<<tab;attachments.note("DIRECT preview stable "+displayName(tab));if(tab==0){deliver(1);return;}finish();return;}
+    tapHandler.postDelayed(()->poll(tab,attempt+1,count),1000);
+   });
+  }
+  void finish(){
+   if(!valid())return;
+   cleanup();directImageRun=null;attachmentSequence=-1;attachmentVerified=3;refreshArena();
+   if(!imageSendAllowed()){directBlocked=true;refreshArena();tell("画像確認状態が変化しました");return;}
+   startLive(body,-1,true);
+  }
+ }
  private void submitHuman(){
-  if(attachments.busy()&&!imageSendAllowed()){tell("両AIの画像プレビュー確認が必要です");return;}
+  if(directImageRun!=null)return;
+  if(attachments.busy()&&!imageSendAllowed()&&!directImageAllowed()){tell("両AIの添付プレビュー確認が必要です");return;}
   String body=arenaDraft.getText().toString().trim();if(body.isEmpty())return;
   if(body.length()>8000){tell("参加発言は8000文字以内");return;}
   int pos=arenaTarget.getSelectedItemPosition();int target=pos<=0?-1:members()[pos-1];
-  if(live==null){if(imageSendAllowed()&&target>=0){tell("画像付き発言は全員を選択してください");return;}startLive(body,target);return;}
+  if(live==null){if(directImageAllowed()){if(target>=0){tell("添付付き発言はALLを選択してください");return;}beginDirectImage(body);return;}if(imageSendAllowed()&&target>=0){tell("添付付き発言は全員を選択してください");return;}startLive(body,target);return;}
   LiveRelay run=live;
   int remaining=run.remaining()-(run.dispatching?1:0);
   if(!run.queue.offer(body,target,remaining,Participants.next(run.mask,run.who),run.mask)){tell("予約済み、または残り送信回数が不足しています");return;}
@@ -993,7 +1117,8 @@ public final class BrowserActivity extends Activity {
  }
 
  private void startLive(){startLive(null,-1);}
- private void startLive(String human,int target){
+ private void startLive(String human,int target){startLive(human,target,false);}
+ private void startLive(String human,int target,boolean approvedImage){
   final boolean imageRun=human!=null&&target<0&&imageSendAllowed();
   if(attachments.busy()&&!imageRun){tell("添付検証を終了してから開始");return;}
   if(live!=null||bootstrap!=null||loadingRoom||!roomMatches()||relaying||clearing||inspecting||pendingDraft!=null||!relayGuard.enabled()){tell("中継・未送信を解消してから開始");return;}
@@ -1003,13 +1128,15 @@ public final class BrowserActivity extends Activity {
   }
   int from=effectiveStart();
   final String pair=pairKey();if(pair.isEmpty()){tell("全参加AIのスレッドを開いてください");return;}
-  new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
-   .setMessage((imageRun?"両AIの公式画面に正しい画像が残っていることを確認してください。画像付き発言を両AIへ送信します。":"")+(human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+"。"+(rounds==0?"STOPまで（異常時停止）":"最大"+(rounds*Integer.bitCount(mask))+"送信")+"。人間の発言も含む。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
-   .setNegativeButton("取消",null).setPositiveButton("START",(d,i)->{
+  Runnable launch=()->{
     if(live!=null||bootstrap!=null||relaying||inspecting||clearing||mask!=roomMask||!pair.equals(pairKey())||(imageRun?!imageSendAllowed():attachments.busy()))return;for(int ai:Participants.tabs(mask))if(!top(ai,pages[ai])||!urls[ai].equals(pages[ai].getUrl()))return;
-    live=new LiveRelay(pages,urls,from,pair,rounds==0?0:rounds*Integer.bitCount(mask),mask);if(human!=null){if(!live.queue.offer(human,target,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,(target<0?mask:1<<target));arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;attachments.clear();resetAttachmentSequence();}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
+    live=new LiveRelay(pages,urls,from,pair,rounds==0?0:rounds*Integer.bitCount(mask),mask);if(human!=null){if(!live.queue.offer(human,target,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,(target<0?mask:1<<target));arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();attachments.clear();resetAttachmentSequence();}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
     try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
-   }).show();
+   };
+  if(approvedImage){if(imageRun)launch.run();return;}
+  new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
+   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+"。"+(rounds==0?"STOPまで（異常時停止）":"最大"+(rounds*Integer.bitCount(mask))+"送信")+"。人間の発言も含む。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
+   .setNegativeButton("取消",null).setPositiveButton("START",(d,i)->launch.run()).show();
  }
  void liveServiceReady(){if(bootstrap!=null)bootstrap.begin();else if(live!=null)live.begin();}
  void liveServiceStopped(){if(bootstrap!=null)finishBootstrap("常駐サービス停止");else if(live!=null)stopLive("常駐サービス停止");}
@@ -1037,7 +1164,7 @@ public final class BrowserActivity extends Activity {
   final WebView[] pages;final String[] urls;final int first,limit,mask;final String pair;
   final HumanQueue queue=new HumanQueue();
   boolean pauseRequested=false,atBoundary=false,dispatching=false,humanClickIssued=false;
-  int imagePending=0;
+  int imagePending=0;String attachmentName="";boolean attachmentIsImage=true;
   String latest="",latestKey="",dispatchAuthor="",humanKey="",receiptKey="",contextKey="",beforePost=""; boolean receiptDone=false;
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
   final String[] lastId={"","","","",""},lastUserId={"","","","",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
@@ -1162,14 +1289,14 @@ public final class BrowserActivity extends Activity {
   }
   void readyToSend(int to,int attempt){
    final boolean requireImage=(imagePending&(1<<to))!=0;
-    if(requireImage&&!"YOU".equals(dispatchAuthor)){stopLive("画像付き発言の送信順序不一致");return;}
-    eval(to,RelayScripts.sendPrepared(to,body,false,requireImage),r->{
+    if(requireImage&&!"YOU".equals(dispatchAuthor)){stopLive("添付付き発言の送信順序不一致");return;}
+    eval(to,RelayScripts.sendPrepared(to,body,false,requireImage,attachmentName,attachmentIsImage),r->{
     String state=r.optString("status");
     if(("send_wait".equals(state)||requireImage&&"attachment_not_ready".equals(state))&&attempt<7){later(()->readyToSend(to,attempt+1),300);return;}
     if(!"send_ready".equals(state)){stopLive("未送信 "+state+relayCounts(r));return;}
     logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
     if("YOU".equals(dispatchAuthor))humanClickIssued=true;
-    eval(to,RelayScripts.sendPrepared(to,body,true,requireImage),clicked->{
+    eval(to,RelayScripts.sendPrepared(to,body,true,requireImage,attachmentName,attachmentIsImage),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){stopLive("送信結果不明 "+clicked.optString("status"));return;}
      if(requireImage){imagePending&=~(1<<to);logRelay("AUTO image preview gate passed "+NAMES[to]);}
       if("YOU".equals(dispatchAuthor)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
@@ -1309,7 +1436,7 @@ public final class BrowserActivity extends Activity {
  private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
  private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<NAMES.length;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
  private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先とARENA履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<NAMES.length;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";roomMask=Participants.LEGACY;loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<NAMES.length;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
- private void destroyViews(boolean clear){attachments.clear();frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
+ private void destroyViews(boolean clear){resetAttachmentSequence();attachments.clear();frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
   if(request==AttachmentProbe.REQUEST){attachments.result(result,data);refreshArena();return;}
@@ -1317,6 +1444,6 @@ public final class BrowserActivity extends Activity {
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
  @Override protected void onResume(){super.onResume();activityForeground=true;if(arenaOpen){checkRoomLoaded();refreshArena();}else if(attachmentSequence==selected&&attachments.valid()&&attachments.handed(selected)&&attachments.image()&&!attachments.chooserPending()){final int tab=selected;final WebView w=current();final String url=w.getUrl();final int ticket=++attachmentTicket;tapHandler.postDelayed(()->pollImagePreview(tab,w,url,ticket,0,0),500);}}
- @Override protected void onPause(){activityForeground=false;super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
- @Override protected void onDestroy(){attachments.clear();activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);if(flight!=null)flight.close();super.onDestroy();}
+ @Override protected void onPause(){if(directImageRun!=null)directImageRun.fail("画面離脱");activityForeground=false;super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
+ @Override protected void onDestroy(){resetAttachmentSequence();attachments.clear();activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);if(flight!=null)flight.close();super.onDestroy();}
 }

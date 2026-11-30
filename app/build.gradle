@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.colosseum.arena'
  compileSdk 35
- defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 31; versionName '0.26.2-attachment-recovery' }
+ defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 32; versionName '0.27.0-direct-file-trial' }
  if (System.getenv('COLOSSEUM_SIGN_STORE')) {
   signingConfigs {
    debug {

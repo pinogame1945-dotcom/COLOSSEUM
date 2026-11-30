@@ -77,7 +77,14 @@ jobs:
             for flag in false true; do
               java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false "$flag" image > "$RUNNER_TEMP/relay-js/image.js"
               node --check "$RUNNER_TEMP/relay-js/image.js"
+              java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false "$flag" direct > "$RUNNER_TEMP/relay-js/direct.js"
+              node --check "$RUNNER_TEMP/relay-js/direct.js"
             done
+            for op in init chunk deliver preview clear; do
+              java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false direct "$op" > "$RUNNER_TEMP/relay-js/direct-$op.js"
+              node --check "$RUNNER_TEMP/relay-js/direct-$op.js"
+            done
+            node tests/direct-file-fixture.cjs "$RUNNER_TEMP/relay-js" "$tab"
             for write in false true; do
               for flag in false true; do
                 java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" "$write" "$flag" > "$RUNNER_TEMP/relay-js/script.js"

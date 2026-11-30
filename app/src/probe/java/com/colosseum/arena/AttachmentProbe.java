@@ -31,6 +31,14 @@ final class AttachmentProbe {
  AttachmentProbe(Activity a,Supplier<String> s){owner=a;scope=s;}
  boolean busy(){return file!=null||!picking.isEmpty()||callback!=null;}
  boolean selected(){return file!=null;}
+ private String originalName="";
+ String originalName(){return originalName;}
+ String mime(){return mime;}
+ void markDirectAttempt(int tab){handoffMask|=1<<tab;event("DIRECT "+tab+" delivery attempted");}
+ Uri directUri(){return file;}
+ java.io.InputStream openDirect(Uri approved) throws java.io.IOException{
+  java.io.InputStream in=owner.getContentResolver().openInputStream(approved);if(in==null)throw new java.io.IOException();return in;
+ }
  boolean image(){return selected()&&mime.toLowerCase(Locale.ROOT).startsWith("image/");}
  String name(){return name;}
  private void tell(String text){android.widget.Toast.makeText(owner,text,android.widget.Toast.LENGTH_SHORT).show();}
@@ -54,8 +62,8 @@ final class AttachmentProbe {
     if(c!=null&&c.moveToFirst()&&!c.isNull(0))n=c.getString(0);
    }
   }catch(RuntimeException e){tell("ファイル情報を取得できません");return;}
-  if(m==null||m.isEmpty()){tell("ファイル形式を確認できません");return;}
-  file=uri;bound=key;mime=m;handoffMask=0;event("PICK selected");name=n.replaceAll("[\\p{Cntrl}]"," ");if(name.length()>120)name=name.substring(0,120);
+  if(m==null||m.isEmpty())m="application/octet-stream";
+  file=uri;bound=key;mime=m;originalName=n;handoffMask=0;event("PICK selected");name=n.replaceAll("[\\p{Cntrl}]"," ");if(name.length()>120)name=name.substring(0,120);
  }
  private boolean accepts(String[] types){
   if(types==null||types.length==0)return true;
@@ -86,7 +94,7 @@ final class AttachmentProbe {
  void clear(){
   ValueCallback<Uri[]> cb=callback;callback=null;AlertDialog d=dialog;dialog=null;
   if(d!=null)d.dismiss();if(cb!=null)cb.onReceiveValue(null);
-  if(file!=null)event("PICK cleared");file=null;bound="";picking="";name="";mime="";handoffMask=0;
+  if(file!=null)event("PICK cleared");file=null;bound="";picking="";name="";mime="";originalName="";handoffMask=0;
  }
  /** One user-requested chooser attempt. No synthetic retry or send click. */
  static String openChooser(int tab){

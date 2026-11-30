@@ -88,6 +88,62 @@ final class RelayScripts {
    const busy=()=>Boolean(scope&&list(scope,'button').some(stopping));
    """;
  }
+ /** Explicitly selected original bytes, transferred in chunks to both approved pages. */
+ static String fileGateFunction(){
+  return """
+   const fileGate=(root,tab,name,image)=>{
+    const g=imageGate(root,tab);
+    if(image)return g;
+    if(!root||g.imageState==='busy_or_alert')return g;
+    const seen=[...root.querySelectorAll('[title],[aria-label],span,div,p')].some(e=>{
+     if(!visible(e)||e.closest('[contenteditable=true],textarea'))return false;
+     return e.getAttribute('title')===name||e.getAttribute('aria-label')===name||(e.childElementCount===0&&(e.textContent||'').trim()===name);
+    });
+    return {imageState:seen?'preview_ready':g.imageState==='empty'?'empty':'ambiguous'};
+   };
+  """;
+ }
+ static String directFile(int tab,String url,String key,String name,String mime,String chunk,String op,long size){
+  if(tab!=0&&tab!=1)throw new IllegalArgumentException("file target");
+  return prelude(tab)+imageGateFunction()+fileGateFunction()+"const tab="+tab+", expected="+JSONObject.quote(url)+", key="+JSONObject.quote(key)+", name="+JSONObject.quote(name)+", mime="+JSONObject.quote(mime)+", op="+JSONObject.quote(op)+", chunk="+JSONObject.quote(chunk)+", size="+size+";"+"""
+   if(location.href!==expected)return {status:'thread_changed'};
+   if(op==='clear'){delete window[key];return {status:'cleared'};}
+   if(op==='chunk'){
+    const state=window[key];if(!state||state.url!==expected)return {status:'transfer_missing'};
+    try{const raw=atob(chunk),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);state.parts.push(bytes);state.size+=bytes.length;return {status:'chunk_ok',size:state.size};}catch(e){return {status:'chunk_failed'};}
+   }
+   if(!scope||busy())return {status:'composer_unavailable'};
+   if(op==='preview')return {status:'ok',...fileGate(scope,tab,name,mime.startsWith('image/'))};
+   const editors=list(scope,editorSelector).filter(usable);
+   if(editors.length!==1)return {status:'editor_ambiguous'};
+   if(norm(editors[0].isContentEditable?editors[0].innerText:editors[0].value))return {status:'draft_exists'};
+   if(imageGate(scope,tab).imageState!=='empty'||fileGate(scope,tab,name,false).imageState!=='empty')return {status:'attachment_not_empty'};
+   const inputs=[...document.querySelectorAll('input[type=file]')];
+   if(inputs.some(e=>e.files&&e.files.length))return {status:'existing_selection'};
+   let choices=[];
+   if(tab===0){
+    const forms=[...new Set(inputs.map(e=>e.closest('form')).filter(Boolean))];
+    if(forms.length!==1||!forms[0].contains(editors[0]))return {status:'form_ambiguous'};
+    choices=inputs.filter(e=>e.closest('form')===forms[0]&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.multiple&&!e.accept.trim());
+   }else{
+    if(inputs.length!==1)return {status:'input_ambiguous'};
+    choices=inputs.filter(e=>!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.multiple&&!e.accept.trim());
+   }
+   if(choices.length!==1||!choices[0].isConnected)return {status:'input_ambiguous'};
+   if(typeof File!=='function'||typeof DataTransfer!=='function')return {status:'api_unavailable'};
+   if(op==='init'){if(window[key])return {status:'transfer_exists'};window[key]={url:expected,parts:[],size:0};return {status:'direct_ready'};}
+   if(op!=='deliver')return {status:'unknown_op'};
+   const state=window[key];if(!state||state.url!==expected||state.size!==size)return {status:'size_mismatch'};
+   try{
+    const file=new File(state.parts,name,{type:mime});delete window[key];
+    const dt=new DataTransfer();dt.items.add(file);
+    const input=choices[0];input.files=dt.files;
+    if(input.files.length!==1||input.files[0].size!==size||input.files[0].name!==name)return {status:'assignment_failed'};
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    return {status:'direct_dispatched'};
+   }catch(e){delete window[key];return {status:'direct_rejected'};}
+   """+"})()";
+ }
  static String read(int tab,boolean selectedOnly){if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
  static String autoRead(int tab){if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
@@ -247,11 +303,12 @@ final class RelayScripts {
  }
  // One check per invocation; Java owns the bounded wait and issues at most one click.
  static String sendPrepared(int tab,String body,boolean click){return sendPrepared(tab,body,click,false);}
- static String sendPrepared(int tab,String body,boolean click,boolean requireImage){
+ static String sendPrepared(int tab,String body,boolean click,boolean requireImage){return sendPrepared(tab,body,click,requireImage,"",true);}
+ static String sendPrepared(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage){
   if(requireImage&&tab!=0&&tab!=1)throw new IllegalArgumentException("image target");
   if(tab==4)return DeepSeekScripts.send(body,click);
   if(tab==3)return GrokScripts.send(body,click);
-  return prelude(tab)+(requireImage?imageGateFunction()+"if(imageGate(scope,"+tab+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
+  return prelude(tab)+(requireImage?imageGateFunction()+fileGateFunction()+"if(fileGate(scope,"+tab+","+JSONObject.quote(attachmentName)+","+isImage+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const fields=list(scope,editorSelector).filter(usable);
