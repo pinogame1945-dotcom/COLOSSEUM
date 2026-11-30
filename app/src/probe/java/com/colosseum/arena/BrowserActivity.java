@@ -378,8 +378,8 @@ public final class BrowserActivity extends Activity {
  private final class LiveRelay {
   final WebView[] pages;final String[] urls;final int first;
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
-  final String[] lastId={"",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
-  int sent=0,who;String body="",stableId="",stableText="";int stable=0;
+  final String[] lastId={"",""},lastUserId={"",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
+  int sent=0,who;String body="",stableId="",stableText="";int stable=0,mismatch=0;
   long deadline=0;boolean started=false;
   LiveRelay(WebView[] p,String[] u,int f){pages=p;urls=u;first=f;who=f;}
   boolean active(){return live==this&&!isFinishing()&&!isDestroyed();}
@@ -395,7 +395,7 @@ public final class BrowserActivity extends Activity {
    update(NAMES[tab]+" 基準確認");select(tab);
    later(()->eval(tab,RelayScripts.autoRead(tab),r->{
     if(!candidate(r)){stopLive("基準取得失敗 "+NAMES[tab]+" "+r.optString("status"));return;}
-    lastId[tab]=r.optString("id");seen.add(tab+":"+lastId[tab]);
+    lastId[tab]=r.optString("id");lastUserId[tab]=r.optString("userId");seen.add(tab+":"+lastId[tab]);
     if(tab!=first){baseline(first);return;}
     who=first;stableId="";stableText="";stable=0;deadline=android.os.SystemClock.elapsedRealtime()+180000L;waitReply(true);
    }),400);
@@ -416,10 +416,19 @@ public final class BrowserActivity extends Activity {
     boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
     if(candidate(r)&&fresh){
      // For subsequent turns require the visible preceding user text to match the sent draft.
-     if(!initial&&!canonical(r.optString("user")).equals(canonical(body))){stopLive("直前の送信内容を確認できない "+NAMES[who]);return;}
+     String prompt=r.optString("user"),userId=r.optString("userId");
+     boolean samePrompt=canonical(prompt).equals(canonical(body))&&!prompt.trim().isEmpty();
+     boolean staleUser=who==1&&(userId.isEmpty()||userId.equals(lastUserId[who]));
+     if(!initial&&(!samePrompt||staleUser)){
+      stable=0;stableId="";stableText="";mismatch++;
+      logRelay("AUTO 照合待ち "+NAMES[who]+" / "+mismatch+"/5 / expected="+body.length()+" actual="+prompt.length()+" normalized="+canonical(body).length()+":"+canonical(prompt).length()+" source="+r.optString("userSource")+" bubbles="+r.optInt("userCount",-1)+" parts="+r.optInt("userParts",-1)+" staleUser="+staleUser);
+      if(mismatch>=5){stopLive("直前の送信内容を確認できない "+NAMES[who]);return;}
+      later(()->waitReply(initial),2000);return;
+     }
+     mismatch=0;
      if(id.equals(stableId)&&text.equals(stableText))stable++;else{stableId=id;stableText=text;stable=1;}
      if(stable>=3){
-      lastId[who]=id;seen.add(who+":"+id);
+      lastId[who]=id;lastUserId[who]=r.optString("userId");seen.add(who+":"+id);logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
       if(sent==6){stopLive("完了・6送信と最終応答確認");return;}
       body=text;fill(1-who);return;
      }
@@ -430,7 +439,7 @@ public final class BrowserActivity extends Activity {
     later(()->waitReply(initial),2000);
    });
   }
-  String canonical(String s){return s.replaceAll("\\s+"," ").trim();}
+  String canonical(String s){return s.replaceAll("[\\p{Z}\\s]+"," ").trim();}
   void fill(int to){
    update(NAMES[who]+" → "+NAMES[to]+" 入力");select(to);
    later(()->eval(to,RelayScripts.autoRead(to),before->{
@@ -448,7 +457,7 @@ public final class BrowserActivity extends Activity {
     if(!"send_ready".equals(state)){stopLive("未送信 "+state);return;}
     eval(to,RelayScripts.sendPrepared(to,body,true),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){stopLive("送信結果不明 "+clicked.optString("status"));return;}
-     sent++;who=to;stable=0;stableId="";stableText="";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
+     sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
      update(NAMES[to]+" 回答待ち（送信操作済み）");later(()->waitReply(false),2000);
     });
    });

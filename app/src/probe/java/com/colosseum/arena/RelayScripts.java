@@ -43,9 +43,11 @@ final class RelayScripts {
    if(!state||state.getAttribute('data-talvt-turn-state')!=='complete')return {status:'turn_not_complete'};
    const text=norm(bodies[0].innerText);
    const users=auto?list(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]')):[];
-   const user=users.length===1?norm(users[0].innerText):'';
+   const parts=users.length===1?list(users[0],'.whitespace-pre-wrap'):[];
+   const user=parts.length===1?norm(parts[0].innerText):users.length===1&&parts.length===0?norm(users[0].innerText):'';
+   const userSource=parts.length===1?'gpt_text':users.length===1&&parts.length===0?'gpt_target':'gpt_ambiguous';
    const marker=bodies[0].querySelector('[data-chatgpt-selection-message-id]');
-   return text?{status:'ok',text,kind:'candidate',id:marker?.getAttribute('data-chatgpt-selection-message-id')||'',user}:{status:'no_reply'};
+   return text?{status:'ok',text,kind:'candidate',id:marker?.getAttribute('data-chatgpt-selection-message-id')||'',user,userSource,userCount:users.length,userParts:parts.length}:{status:'no_reply'};
    """:"""
    const logs=list(document,'[role="log"]');
    if(logs.length!==1)return {status:'log_ambiguous'};
@@ -59,9 +61,15 @@ final class RelayScripts {
    const bodies=list(last,'[data-hatch-assistant-message-body]');
    if(!bodies.length)return {status:'response_missing'};
    const text=norm(bodies.map(e=>e.innerText||'').join('\\n\\n'));
-   const previous=items[items.length-2];
-   const user=auto&&previous?.getAttribute('data-message-role')==='user'?norm(previous.innerText):'';
-   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user}:{status:'no_reply'};
+   // The nearest preceding user item owns the prompt, not the assistant-group controls.
+   const previous=auto?items.slice(0,-1).reverse().find(e=>e.getAttribute('data-message-role')==='user'):null;
+   const bubbles=previous?list(previous,'.bg-chat-user-bubble'):[];
+   const parts=bubbles.length===1?list(bubbles[0],'p.whitespace-pre-wrap'):[];
+   const plain=bubbles.length===1&&parts.length===0?list(bubbles[0],'[data-hatch-plain-text]'):[];
+   const user=parts.length===1?norm(parts[0].innerText):plain.length===1?norm(plain[0].innerText):'';
+   const userSource=parts.length===1?'muse_paragraph':plain.length===1?'muse_plain':!previous?'muse_user_missing':'muse_ambiguous';
+   const userId=previous?.getAttribute('data-message-id')||'';
+   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user,userId,userSource,userCount:bubbles.length,userParts:parts.length||plain.length}:{status:'no_reply'};
    """)+"})()";
  }
  static String write(int tab,String body,boolean send){
