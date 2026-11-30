@@ -147,7 +147,16 @@ final class RelayScripts {
  static String read(int tab,boolean selectedOnly){if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
  static String autoRead(int tab){if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
-  return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+"""
+  return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+(tab==0?"""
+   if(!scope){
+    const raw=String(document.body?.innerText||'');
+    const compact=raw.replace(/\\s+/g,'');
+    const english=raw.toLowerCase();
+    if(compact.includes('一時的な制限により、このチャットを読み込めません')||
+       (english.includes('temporary restriction')&&(english.includes('cannot load this chat')||english.includes('unable to load this chat')||english.includes('this chat cannot be loaded'))))
+      return {status:'service_restricted',reason:'temporary_restriction'};
+   }
+   """:"")+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const chosen=String(window.getSelection()||'').trim();
