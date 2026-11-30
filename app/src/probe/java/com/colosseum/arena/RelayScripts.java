@@ -25,7 +25,7 @@ final class RelayScripts {
    const usable=e=>visible(e)&&!e.disabled&&!e.readOnly&&e.getAttribute('aria-disabled')!=='true';
    const unique=arr=>Array.from(new Set(arr.filter(usable)));
    const val=e=>e.isContentEditable?(e.innerText||''):(e.value||'');
-   const normalized=s=>s.replace(/\r\n/g,'\n').trim();
+   const normalized=s=>s.replace(/\\r\\n/g,'\\n').trim();
    const precise=unique(Array.from(document.querySelectorAll('#prompt-textarea,textarea[data-testid="prompt-textarea"],[contenteditable="true"][role="textbox"]')));
    const fallback=unique(Array.from(document.querySelectorAll('textarea,[contenteditable="true"]')));
    const fields=precise.length?precise:fallback;

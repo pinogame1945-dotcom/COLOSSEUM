@@ -97,11 +97,11 @@ public final class BrowserActivity extends Activity {
   if(tabs.get(to).isEmpty()||!relayOrigin(to,tabs.get(to).get(tabs.get(to).size()-1).getUrl())){
    tell("先に両方のAIでチャット画面を開いてください");return;
   }
-  final WebView dest=tabs.get(to).get(tabs.get(to).size()-1);
+  final WebView dest=tabs.get(to).get(tabs.get(to).size()-1);final String sourceUrl=src.getUrl(),targetUrl=dest.getUrl();
   relaying=true;
   src.evaluateJavascript(RelayScripts.read(from,selectedOnly),value->{
    if(isFinishing()||isDestroyed())return;
-   if(clearing||selected!=from||!top(from,src)||!relayOrigin(from,src.getUrl())){relaying=false;return;}
+   if(clearing||selected!=from||!top(from,src)||!sourceUrl.equals(src.getUrl())||!relayOrigin(from,src.getUrl())){relaying=false;return;}
    JSONObject result=relayResult(value);String body=result.optString("text");
    if(!"ok".equals(result.optString("status"))||body.trim().isEmpty()||body.length()>16000){
     relaying=false;tell("回答を特定できません。文章を長押し選択し、AIへ中継を押してください。");return;
@@ -109,8 +109,8 @@ public final class BrowserActivity extends Activity {
    ScrollView preview=new ScrollView(this);TextView content=label(body,16);content.setTextIsSelectable(true);preview.addView(content);
    new AlertDialog.Builder(this).setTitle(NAMES[from]+" → "+NAMES[to]+" / 1件だけ中継")
     .setView(preview).setNegativeButton("取消",(d,i)->relaying=false)
-    .setPositiveButton("承認して送信",(d,i)->deliver(from,to,src,dest,body))
-    .setNeutralButton("入力のみ",(d,i)->deliver(from,to,src,dest,body,false))
+    .setPositiveButton("承認して送信",(d,i)->deliverIfSame(from,to,src,dest,sourceUrl,targetUrl,body,true))
+    .setNeutralButton("入力のみ",(d,i)->deliverIfSame(from,to,src,dest,sourceUrl,targetUrl,body,false))
     .setOnCancelListener(d->relaying=false).show();
   });
  }
@@ -118,7 +118,10 @@ public final class BrowserActivity extends Activity {
   try {Object o=new JSONTokener(value==null?"null":value).nextValue();if(o instanceof JSONObject)return (JSONObject)o;if(o instanceof String)return new JSONObject((String)o);}catch(Exception ignored){}
   return new JSONObject();
  }
- private void deliver(int from,int to,WebView src,WebView dest,String body){deliver(from,to,src,dest,body,true);}
+ private void deliverIfSame(int from,int to,WebView src,WebView dest,String sourceUrl,String targetUrl,String body,boolean send){
+  if(!sourceUrl.equals(src.getUrl())||!targetUrl.equals(dest.getUrl())){relaying=false;tell("会話が変わったため中止");return;}
+  deliver(from,to,src,dest,body,send);
+ }
  private void deliver(int from,int to,WebView src,WebView dest,String body,boolean send){
   if(clearing||!top(from,src)||!top(to,dest)||!relayOrigin(from,src.getUrl())||!relayOrigin(to,dest.getUrl())){relaying=false;tell("画面が変わったため中止");return;}
   select(to);
