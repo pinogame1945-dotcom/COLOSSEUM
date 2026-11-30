@@ -136,7 +136,7 @@ public final class BrowserActivity extends Activity {
    @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())note(tab,v,"エラー "+e.getErrorCode());}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse res){if(req.isForMainFrame())note(tab,v,"エラー HTTP "+res.getStatusCode());}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();note(tab,v,"TLSエラー: 中止");}
-   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){flight.record("RENDER GONE "+NAMES[tab]+" crash="+detail.didCrash()+" priority="+detail.rendererPriorityAtExit());if(live!=null&&Participants.has(live.mask,tab))stopLive("WebView終了");if(bootstrap!=null&&Participants.has(bootstrap.mask,tab))finishBootstrap("WebView終了");detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){flight.record("RENDER GONE "+NAMES[tab]+" crash="+detail.didCrash()+" priority="+detail.rendererPriorityAtExit());if(live!=null&&Participants.has(live.mask,tab))stopLive("WebView終了");if(bootstrap!=null&&Participants.has(bootstrap.mask,tab))finishBootstrap("WebView終了");detach(v);tabs.get(tab).remove(v);v.destroy();states[tab]="描画プロセス終了";if((tab==0||tab==1)&&attachments.busy()){attachments.clear();refreshAttachment();}if(tab==selected&&!clearing){frame.post(()->{if(!isFinishing()&&!isDestroyed())select(tab);});}return true;}
   });
   w.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
@@ -271,6 +271,7 @@ public final class BrowserActivity extends Activity {
    .setNegativeButton("取消",null).setPositiveButton("許可",(d,i)->{CaptureSettings.set(this,true);}).show();
  }
  private void resumePending(){
+  if(attachments.busy()){tell("添付検証を終了してから操作してください");return;}
   if(relaying||clearing||inspecting||!relayGuard.enabled())return;
   final PendingDraft p=pendingDraft;
   if(p==null){tell("確認できる未送信の中継はありません");return;}
@@ -286,6 +287,7 @@ public final class BrowserActivity extends Activity {
    }).show();
  }
  private void clipboardRelay(){
+  if(attachments.busy()){tell("添付検証を終了してから操作してください");return;}
   if(selected>1){tell(NAMES[selected]+((selected==3||selected==4)?" の中継はARENAで使用してください":" は手動検証専用です"));return;}
   if(live!=null||relaying||clearing||inspecting||!relayGuard.enabled())return;
   if(pendingDraft!=null){tell("未送信の中継があります。「未送信を確認」で処理してください。");return;}
@@ -330,6 +332,7 @@ public final class BrowserActivity extends Activity {
  }
  private void disarmRelayTimeout(){if(relayTimeout!=null){relayHandler.removeCallbacks(relayTimeout);relayTimeout=null;}}
  private void requestRelay(boolean selectedOnly){
+  if(attachments.busy()){tell("添付検証を終了してから操作してください");return;}
   if(selected>1){tell(NAMES[selected]+((selected==3||selected==4)?" の中継はARENAで使用してください":" は手動検証専用です"));return;}
   if(relaying||clearing||inspecting||!relayGuard.enabled())return;
   if(pendingDraft!=null){tell("未送信の中継があります。「未送信を確認」で処理してください。");return;}
@@ -449,6 +452,7 @@ public final class BrowserActivity extends Activity {
 
 
  private void newRoom(){
+  if(attachments.busy()){tell("添付検証を終了してから操作してください");return;}
   if(!idleRoom())return;
   LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(24,8,24,8);
   EditText name=new EditText(this);name.setHint("ARENA名");name.setSingleLine(true);box.addView(name);
@@ -576,7 +580,7 @@ public final class BrowserActivity extends Activity {
  private JSONObject findPair(String key){if(key.isEmpty())return null;for(int i=0;i<catalog.length();i++){JSONObject o=catalog.optJSONObject(i);if(o!=null&&key.equals(o.optString("key")))return o;}return null;}
  private void saveCatalog(){getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().putString("rooms",catalog.toString()).putString("selected",roomId).apply();}
  private boolean roomMatches(){JSONObject o=findRoom(roomId);return !restoreBlocked&&(o==null||o.optString("key").equals(pairKey()));}
- private boolean idleRoom(){if(bootstrap!=null||relaying||inspecting||pendingDraft!=null){tell("実行中の処理・未送信を解消してください");return false;}return true;}
+ private boolean idleRoom(){if(attachments.busy()){tell("添付検証を終了してください");return false;}if(bootstrap!=null||relaying||inspecting||pendingDraft!=null){tell("実行中の処理・未送信を解消してください");return false;}return true;}
  private String currentSafe(int tab){return tabs.get(tab).isEmpty()?"":ThreadLocation.safe(tab,tabs.get(tab).get(tabs.get(tab).size()-1).getUrl());}
  private void checkRoomLoaded(){
   if(clearing||isFinishing()||isDestroyed())return;
@@ -814,9 +818,9 @@ public final class BrowserActivity extends Activity {
   if(!key.isEmpty()&&live==null&&!loadingRoom){for(int i:members()){if(tabs.get(i).isEmpty())continue;String u=tabs.get(i).get(tabs.get(i).size()-1).getUrl();if(u!=null&&ThreadLocation.safe(i,u).isEmpty())msg+=" / "+displayName(i)+" 復元未対応";}}
   if(restoreBlocked)msg=lastAutoOutcome;
   if(targetMask!=roomMask){targetMask=roomMask;ArrayList<String> labels=new ArrayList<>();labels.add("ALL");for(int ai:members())labels.add(displayName(ai));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(adapter);}
-  arenaState.setText(msg);renderCreation();arenaStart.setEnabled(live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches());arenaPause.setEnabled(live!=null);
+  arenaState.setText(msg);renderCreation();arenaStart.setEnabled(!attachments.busy()&&live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches());arenaPause.setEnabled(live!=null);
   arenaPause.setText(live!=null&&live.pauseRequested?"RESUME":"PAUSE");
-  arenaSend.setEnabled(bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()&&(live==null||!live.queue.pending()));
+  arenaSend.setEnabled(!attachments.busy()&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()&&(live==null||!live.queue.pending()));
   if(arenaOpen&&!key.equals(arenaRenderedKey))renderArena(true);
  }
  private void renderArena(boolean scrollEnd){
@@ -859,7 +863,7 @@ public final class BrowserActivity extends Activity {
   if(inspecting||attachmentScope().isEmpty()){tell("ChatGPT・モガドールのARENAで停止中に使用してください");return;}
   if(!attachments.selected()){attachments.pick();return;}
   new AlertDialog.Builder(this).setTitle("添付検証 / "+attachments.name()).setItems(new String[]{"ChatGPTを開く","モガドールを開く","別ファイルを選択","添付を解除"},(d,i)->{
-   if(i==3){attachments.clear();refreshAttachment();return;}if(!attachments.valid()){attachments.clear();refreshAttachment();return;}
+   if(i==3){attachments.clear();refreshArena();return;}if(!attachments.valid()){attachments.clear();refreshArena();return;}
    if(i==2){attachments.pick();return;}select(i);showArena(false);tell("公式画面の添付ボタンを押して選択済みファイルを渡してください");
   }).setNegativeButton("閉じる",null).show();
  }
@@ -1206,7 +1210,7 @@ public final class BrowserActivity extends Activity {
  private void destroyViews(boolean clear){attachments.clear();frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
-  if(request==AttachmentProbe.REQUEST){attachments.result(result,data);refreshAttachment();return;}
+  if(request==AttachmentProbe.REQUEST){attachments.result(result,data);refreshArena();return;}
   if(request==715&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new java.io.IOException();out.write(exportText.getBytes(java.nio.charset.StandardCharsets.UTF_8));tell("履歴を保存しました");}catch(Exception e){tell("履歴出力失敗");}exportText="";return;}
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
