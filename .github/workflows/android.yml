@@ -46,6 +46,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/round-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/round-test" app/src/probe/java/com/colosseum/arena/RoundGate.java tests/RoundGateTest.java
           java -cp "$RUNNER_TEMP/round-test" com.colosseum.arena.RoundGateTest
+      - name: Test session location and human queue (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/session-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/session-test" app/src/probe/java/com/colosseum/arena/ThreadLocation.java app/src/probe/java/com/colosseum/arena/HumanQueue.java tests/SessionTest.java
+          java -cp "$RUNNER_TEMP/session-test" com.colosseum.arena.SessionTest
       - name: Test approved relay guard (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/relay-test"

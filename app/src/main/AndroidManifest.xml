@@ -7,6 +7,6 @@
   <service android:name=".LiveRelayService" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="false"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started bounded interactive WebView relay test with stop notification"/></service>
   <activity android:name=".AutoLabActivity" android:exported="false"/>
   <activity android:name=".ArenaActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
-  <activity android:name=".BrowserActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+  <activity android:name=".BrowserActivity" android:exported="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  </application>
 </manifest>
