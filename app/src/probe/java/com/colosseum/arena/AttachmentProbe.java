@@ -20,6 +20,10 @@ final class AttachmentProbe {
  private Uri file;
  private ValueCallback<Uri[]> callback;
  private AlertDialog dialog;
+ private int chooserCount=0,handoffMask=0;
+ int chooserCount(){return chooserCount;}
+ boolean handed(int tab){return (handoffMask&(1<<tab))!=0;}
+ boolean chooserPending(){return callback!=null;}
  private final java.util.ArrayDeque<String> events=new java.util.ArrayDeque<>();
  private void event(String line){if(events.size()>=60)events.removeFirst();events.addLast(android.os.SystemClock.elapsedRealtime()+" / "+line);}
  String log(){return events.isEmpty()?"ファイル選択要求なし":String.join("\n",events);}
@@ -50,7 +54,7 @@ final class AttachmentProbe {
    }
   }catch(RuntimeException e){tell("ファイル情報を取得できません");return;}
   if(m==null||m.isEmpty()){tell("ファイル形式を確認できません");return;}
-  file=uri;bound=key;mime=m;event("PICK selected");name=n.replaceAll("[\\p{Cntrl}]"," ");if(name.length()>120)name=name.substring(0,120);
+  file=uri;bound=key;mime=m;handoffMask=0;event("PICK selected");name=n.replaceAll("[\\p{Cntrl}]"," ");if(name.length()>120)name=name.substring(0,120);
  }
  private boolean accepts(String[] types){
   if(types==null||types.length==0)return true;
@@ -60,7 +64,8 @@ final class AttachmentProbe {
    if(t.equals("*/*")||t.equals(actual)||t.startsWith(".")&&filename.endsWith(t)||t.endsWith("/*")&&actual.startsWith(t.substring(0,t.length()-1)))return true;
   }}return !any;
  }
- boolean offer(String target,ValueCallback<Uri[]> cb,WebChromeClient.FileChooserParams p,Supplier<Boolean> allowed){
+ boolean offer(int tab,String target,ValueCallback<Uri[]> cb,WebChromeClient.FileChooserParams p,Supplier<Boolean> allowed){
+  chooserCount++;
   event("CHOOSER "+target+" mode="+(p==null?-1:p.getMode())+" capture="+(p!=null&&p.isCaptureEnabled())+" staged="+selected());
   String reason=!allowed.get()?"view_guard":!valid()?(file==null?"no_staged_file":"scope_changed"):callback!=null?"pending_callback":p==null?"no_params":p.isCaptureEnabled()?"capture_request":(p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN&&p.getMode()!=WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)?"mode_unsupported":!accepts(p.getAcceptTypes())?"mime_rejected":"";
   if(!reason.isEmpty()){event("CHOOSER "+target+" rejected "+reason);cb.onReceiveValue(null);tell("添付拒否: "+reason);return true;}
@@ -71,7 +76,7 @@ final class AttachmentProbe {
    .setNegativeButton("取消",null).setPositiveButton("添付",(x,i)->{
     if(callback!=cb)return;
     Uri uri=allowed.get()&&valid()?file:null;callback=null;
-    event("CHOOSER "+target+(uri==null?" canceled_at_confirm":" URI handed off"));cb.onReceiveValue(uri==null?null:new Uri[]{uri});
+    event("CHOOSER "+target+(uri==null?" canceled_at_confirm":" URI handed off"));if(uri!=null)handoffMask|=1<<tab;cb.onReceiveValue(uri==null?null:new Uri[]{uri});
    }).create();
   dialog=d;
   d.setOnDismissListener(x->{if(dialog==d)dialog=null;if(callback==cb){callback=null;event("CHOOSER "+target+" dismissed");cb.onReceiveValue(null);}});
@@ -80,7 +85,34 @@ final class AttachmentProbe {
  void clear(){
   ValueCallback<Uri[]> cb=callback;callback=null;AlertDialog d=dialog;dialog=null;
   if(d!=null)d.dismiss();if(cb!=null)cb.onReceiveValue(null);
-  if(file!=null)event("PICK cleared");file=null;bound="";picking="";name="";mime="";
+  if(file!=null)event("PICK cleared");file=null;bound="";picking="";name="";mime="";handoffMask=0;
+ }
+ /** One user-requested chooser attempt. No synthetic retry or send click. */
+ static String openChooser(int tab){
+  if(tab!=0&&tab!=1)throw new IllegalArgumentException("tab");
+  String origin=tab==0?"(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com')":"(location.hostname==='muse.ai'||location.hostname.endsWith('.muse.ai'))";
+  return "(()=>{if(location.protocol!=='https:'||location.port&&location.port!=='443'||!"+origin+")return {status:'origin'};const tab="+tab+";"+"""
+   const visible=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+   const all=[...document.querySelectorAll('input[type=file]')];
+   if(all.some(e=>e.files&&e.files.length))return {status:'existing_selection'};
+   let candidates=[];
+   if(tab===0){
+    const forms=[...new Set(all.map(e=>e.closest('form')).filter(Boolean))];
+    if(forms.length!==1)return {status:'form_ambiguous',count:forms.length};
+    const form=forms[0];
+    if(![...form.querySelectorAll('[contenteditable=true],textarea')].some(visible))return {status:'composer_missing'};
+    candidates=all.filter(e=>e.closest('form')===form&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.multiple&&!e.accept.trim());
+   }else{
+    if(all.length!==1)return {status:'input_ambiguous',count:all.length};
+    const roots=[...document.querySelectorAll('[data-hatch-composer-root]')].filter(visible);
+    if(roots.length!==1)return {status:'composer_ambiguous',count:roots.length};
+    candidates=all.filter(e=>!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.multiple&&!e.accept.trim());
+   }
+   if(candidates.length!==1)return {status:'input_ambiguous',count:candidates.length};
+   if(!candidates[0].isConnected)return {status:'input_changed'};
+   candidates[0].click();
+   return {status:'chooser_click_requested'};
+  """+"})()";
  }
  /** Only structure/counts. Never read file names, values, content, credentials or arbitrary labels. */
  static String script(int tab){
