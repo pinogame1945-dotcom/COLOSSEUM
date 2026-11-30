@@ -51,6 +51,7 @@ public final class BrowserActivity extends Activity {
  private String attachmentStage="";
  private void attachmentStage(String stage){attachmentStage=stage;if(status!=null&&!tabs.get(selected).isEmpty())refresh();}
  private final String[] attachmentBaseline={"",""};
+ private final String[] lastAttachmentBaseline={"",""};
  private Spinner arenaTarget;
  private Button arenaPause,arenaStart,arenaSend;
  private boolean arenaOpen=false;
@@ -816,7 +817,7 @@ public final class BrowserActivity extends Activity {
  }
  private void refreshArena(){
   if(arenaState==null)return;
-  if(attachments.selected()&&!attachments.valid()){attachments.clear();resetAttachmentSequence();}refreshAttachment();
+  if(attachments.selected()&&!attachments.valid()){attachments.note("PICK clear reason=scope_changed");if(directImageRun!=null)directImageRun.fail("添付対象の状態変更");attachments.clear();if(!directBlocked)resetAttachmentSequence();}refreshAttachment();
   String key=activePair();
   String msg=bootstrap!=null?bootstrap.status:loadingRoom?"スレッド切替中・会話を確認中":live==null?(lastAutoOutcome.startsWith("新規作成停止:")?lastAutoOutcome:key.isEmpty()?"BROWSERで参加AIの会話を開いてください":lastAutoOutcome+" / STARTまたは発言"):autoStatus.getText().toString();
   JSONObject room=findRoom(roomId);roomTitle.setText((room==null?"ARENA 未登録":room.optString("name"))+" · "+members().length+"AI ▾");
@@ -872,7 +873,7 @@ public final class BrowserActivity extends Activity {
  }
  private void attachmentMenu(){
   if(directImageRun!=null){tell("ファイル添付中。STOPで中止できます");return;}if(inspecting||attachmentScope().isEmpty()){tell("ChatGPT・モガドールのARENAで停止中に使用してください");return;}
-  if(!attachments.selected()){resetAttachmentSequence();attachments.pick();return;}
+  if(!attachments.selected()){resetAttachmentSequence();java.util.Arrays.fill(lastAttachmentBaseline,"");attachments.pick();return;}
   new AlertDialog.Builder(this).setTitle("添付検証 / "+attachments.name()).setItems(new String[]{"ChatGPTを開く","モガドールを開く","別ファイルを選択","添付を解除","両AIへ順次添付（試験）"},(d,i)->{
    if(i==3){attachments.clear();resetAttachmentSequence();refreshArena();return;}if(!attachments.valid()){attachments.clear();resetAttachmentSequence();refreshArena();return;}
    if(i==2){if(attachments.handed(0)||attachments.handed(1)){tell("既存添付を公式画面から削除し、添付解除してから選び直してください");return;}if(attachmentAttemptActive||attachments.chooserPending()){tell("添付要求を終了してください");return;}resetAttachmentSequence();attachments.pick();return;}if(i==4){beginAttachmentSequence();return;}select(i);showArena(false);tell("公式画面の添付ボタンを押して選択済みファイルを渡してください");
@@ -880,7 +881,7 @@ public final class BrowserActivity extends Activity {
  }
 
  private void resetAttachmentSequence(){DirectImageRun old=directImageRun;directImageRun=null;if(old!=null)old.cleanup();directBlocked=false;attachmentTicket++;attachmentAttemptActive=false;attachmentSequence=-1;attachmentVerified=0;imageReadyMask=0;attachmentStage="";java.util.Arrays.fill(attachmentBaseline,"");}
- private void cancelAttachmentTrial(){if(!attachments.busy()&&!attachmentAttemptActive)return;if(directImageRun!=null)flight.record("DIRECT STOP manual_stop");resetAttachmentSequence();attachments.clear();refreshArena();tell("添付試験停止。公式画面に残った添付・下書きを確認してください");}
+ private void cancelAttachmentTrial(){if(!attachments.busy()&&!attachmentAttemptActive)return;if(directImageRun!=null){flight.record("DIRECT STOP manual_stop");attachments.note("DIRECT STOP manual_stop");}attachments.note("PICK clear reason=manual_stop");resetAttachmentSequence();attachments.clear();refreshArena();tell("添付試験停止。公式画面に残った添付・下書きを確認してください");}
  private boolean attachmentChooserGuard(int tab,WebView w,String url){
   String reason=tab<0||tab>1?"unsupported":arenaOpen?"arena_open":!activityForeground?"background":selected!=tab?"wrong_tab":!top(tab,w)?"wrong_view":url==null||!url.equals(w.getUrl())||!relayOrigin(tab,url)?"origin_or_url":attachmentSequence>=0&&attachmentSequence!=tab?"sequence_target_"+attachmentSequence:attachmentSequence>=0&&attachmentBaseline[tab].isEmpty()?"baseline_pending":"";
   if(!reason.isEmpty()){attachments.note("GUARD "+displayName(tab)+" "+reason);tell("添付不可: "+reason);return false;}return true;
@@ -918,7 +919,7 @@ public final class BrowserActivity extends Activity {
    if(!attachmentView(tab,w,url)||attachments.handed(tab)){attachments.note("BASELINE stale view "+displayName(tab));return;}
    JSONObject q=relayResult(v);
    if(!"ok".equals(q.optString("status"))||!q.optBoolean("composer")||!"empty".equals(q.optString("imageState"))){attachments.note("BASELINE blocked "+displayName(tab)+" "+q.optString("imageState"));attachmentStage("基準確認不可: "+q.optString("imageState","unknown"));tell("添付前の状態が空ではありません。既存添付等を確認してください");return;}
-   attachmentBaseline[tab]=q.toString();attachmentStage("＋を押して添付");attachments.note("BASELINE ready "+displayName(tab));
+   attachmentBaseline[tab]=q.toString();lastAttachmentBaseline[tab]=attachmentBaseline[tab];attachmentStage("＋を押して添付");attachments.note("BASELINE ready "+displayName(tab));
    tell(displayName(tab)+" の公式画面の＋からファイルを添付してください");
   });}catch(RuntimeException e){done[0]=true;attachmentAttemptActive=false;tapHandler.removeCallbacks(timeout);attachments.note("BASELINE exception");tell("添付前解析失敗");}
  }
@@ -976,7 +977,7 @@ public final class BrowserActivity extends Activity {
   try{trackedEval(tab,w,"ATTACHMENT_PROBE",AttachmentProbe.script(tab),value->{
    if(done[0])return;done[0]=true;tapHandler.removeCallbacks(timeout);inspecting=false;
    if(isFinishing()||isDestroyed()||selected!=tab||!top(tab,w)||!url.equals(w.getUrl()))return;
-   String now=relayResult(value).toString();String text="ATTACHMENT PROBE v0.26.2 / "+displayName(tab)+"\n"+now+"\n[前回の基準構造]\n"+(attachmentBaseline[tab].isEmpty()?"なし":attachmentBaseline[tab])+"\n[Android chooser log]\n"+attachments.log();
+   String now=relayResult(value).toString();String text="ATTACHMENT PROBE / "+displayName(tab)+"\n"+now+"\n[前回の基準構造]\n"+(lastAttachmentBaseline[tab].isEmpty()?"なし":lastAttachmentBaseline[tab])+"\n[Android chooser log]\n"+attachments.log();
    TextView t=label(text,12);t.setTextColor(Color.DKGRAY);t.setTextIsSelectable(true);ScrollView sc=new ScrollView(this);sc.addView(t);
    attachmentDiagnosticOpen=true;
    AlertDialog diagnostic=new AlertDialog.Builder(this).setTitle("添付DOM解析（本文なし）").setView(sc).setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(text)).create();
@@ -1023,12 +1024,13 @@ public final class BrowserActivity extends Activity {
    update("原本読込");
    preflight(0);
   }
-  void eval(int tab,String js,java.util.function.Consumer<JSONObject> next){
+  void eval(int tab,String js,java.util.function.Consumer<JSONObject> next){eval(tab,js,next,null);}
+  void eval(int tab,String js,java.util.function.Consumer<JSONObject> next,Runnable onTimeout){
    if(!valid())return;
    final boolean[] done={false};
-   Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;fail("WebView応答なし "+displayName(tab));}};
+   Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;if(onTimeout!=null&&valid())onTimeout.run();else if(active())fail("WebView応答なし "+displayName(tab));}};
    tapHandler.postDelayed(timeout,12000);
-   try{trackedEval(tab,pages[tab],"DIRECT_IMAGE",js,v->{if(done[0])return;done[0]=true;tapHandler.removeCallbacks(timeout);if(valid())next.accept(relayResult(v));});}
+   try{trackedEval(tab,pages[tab],"DIRECT_IMAGE",js,v->{if(done[0])return;done[0]=true;tapHandler.removeCallbacks(timeout);try{if(valid())next.accept(relayResult(v));}catch(RuntimeException e){attachments.note("DIRECT callback exception "+e.getClass().getSimpleName());fail("WebView応答処理失敗 "+displayName(tab));}});}
    catch(RuntimeException e){done[0]=true;tapHandler.removeCallbacks(timeout);fail("WebView例外 "+displayName(tab));}
   }
   void switchTo(int tab,Runnable next){
@@ -1036,9 +1038,13 @@ public final class BrowserActivity extends Activity {
   }
   void preflight(int tab){
    update(displayName(tab)+" 添付前確認");
-   switchTo(tab,()->eval(tab,script(tab,"init",""),r->{
-    if(!"direct_ready".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
-    if(tab==0)preflight(1);else readNext();
+   switchTo(tab,()->eval(tab,AttachmentProbe.script(tab),baseline->{
+    lastAttachmentBaseline[tab]=baseline.toString();
+    attachments.note("DIRECT baseline "+displayName(tab)+" status="+flight.safe(baseline.optString("status"))+" state="+flight.safe(baseline.optString("imageState")));
+    eval(tab,script(tab,"init",""),r->{
+     if(!"direct_ready".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
+     if(tab==0)preflight(1);else readNext();
+    });
    }));
   }
   String script(int tab,String op,String chunk){return RelayScripts.directFile(tab,urls[tab],token,filename,mime,chunk,op,size);}
@@ -1082,9 +1088,10 @@ public final class BrowserActivity extends Activity {
     if(!valid())return;
     attempted=true;attachments.markDirectAttempt(tab);
     eval(tab,script(tab,"deliver",""),r->{
+     attachments.note("DIRECT delivery response "+displayName(tab)+" status="+flight.safe(r.optString("status")));
      if(!"direct_dispatched".equals(r.optString("status"))){fail(displayName(tab)+" "+r.optString("status","unknown"));return;}
      poll(tab,0,0);
-    });
+    },()->{attachments.note("DIRECT delivery response timeout "+displayName(tab)+"; preview only, no redispatch");poll(tab,0,0);});
    });
   }
   void poll(int tab,int attempt,int stable){
@@ -1093,7 +1100,7 @@ public final class BrowserActivity extends Activity {
     int count="ok".equals(r.optString("status"))&&"preview_ready".equals(r.optString("imageState"))?stable+1:0;
     String state=flight.safe(r.optString("imageState"));if("-".equals(state))state=flight.safe(r.optString("status"));
     stage=displayName(tab)+" 添付確認 "+count+"/3 ("+state+")";
-    flight.record("DIRECT PREVIEW "+NAMES[tab]+" attempt="+(attempt+1)+" stable="+count+"/3 state="+state);refreshArena();
+    flight.record("DIRECT PREVIEW "+NAMES[tab]+" attempt="+(attempt+1)+" stable="+count+"/3 state="+state);if(attempt==0||attempt%5==0||count==1)attachments.note("DIRECT PREVIEW "+displayName(tab)+" status="+flight.safe(r.optString("status"))+" state="+state+" stable="+count+"/3 images="+r.optInt("imageCount",-1)+" rootBlocked="+r.optInt("rootBlocked",-1)+" pageBlocked="+r.optInt("pageBlocked",-1)+" filenameMatched="+r.optBoolean("filenameMatched"));refreshArena();
     if(count>=3){imageReadyMask|=1<<tab;attachments.note("DIRECT preview stable "+displayName(tab));if(tab==0){deliver(1);return;}finish();return;}
     tapHandler.postDelayed(()->poll(tab,attempt+1,count),1000);
    });
@@ -1132,7 +1139,7 @@ public final class BrowserActivity extends Activity {
   final String pair=pairKey();if(pair.isEmpty()){tell("全参加AIのスレッドを開いてください");return;}
   Runnable launch=()->{
     if(live!=null||bootstrap!=null||relaying||inspecting||clearing||mask!=roomMask||!pair.equals(pairKey())||(imageRun?!imageSendAllowed():attachments.busy()))return;for(int ai:Participants.tabs(mask))if(!top(ai,pages[ai])||!urls[ai].equals(pages[ai].getUrl()))return;
-    live=new LiveRelay(pages,urls,from,pair,rounds==0?0:rounds*Integer.bitCount(mask),mask);if(human!=null){if(!live.queue.offer(human,target,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,(target<0?mask:1<<target));arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();attachments.clear();resetAttachmentSequence();}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
+    live=new LiveRelay(pages,urls,from,pair,rounds==0?0:rounds*Integer.bitCount(mask),mask);if(human!=null){if(!live.queue.offer(human,target,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,(target<0?mask:1<<target));arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
     try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
    };
   if(approvedImage){if(imageRun)launch.run();return;}
