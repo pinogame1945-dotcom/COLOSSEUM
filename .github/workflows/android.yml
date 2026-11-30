@@ -87,11 +87,14 @@ jobs:
           for mode in posted blank restore auto prepared; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 false false "$mode" > "$RUNNER_TEMP/relay-js/deep-$mode.js"
             node --check "$RUNNER_TEMP/relay-js/deep-$mode.js"
+            node tests/deepseek-fixture.cjs "$RUNNER_TEMP/relay-js/deep-$mode.js" "$mode"
           done
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 true false > "$RUNNER_TEMP/relay-js/deep-write.js"
           node --check "$RUNNER_TEMP/relay-js/deep-write.js"
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 false true prepared > "$RUNNER_TEMP/relay-js/deep-click.js"
           node --check "$RUNNER_TEMP/relay-js/deep-click.js"
+          node tests/deepseek-fixture.cjs "$RUNNER_TEMP/relay-js/deep-click.js" click
+          node tests/deepseek-fixture.cjs "$RUNNER_TEMP/relay-js/deep-write.js" write
           for mode in posted blank restore auto prepared; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 3 false false "$mode" > "$RUNNER_TEMP/relay-js/grok-$mode.js"
             node --check "$RUNNER_TEMP/relay-js/grok-$mode.js"
