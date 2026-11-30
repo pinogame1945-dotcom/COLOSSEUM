@@ -398,12 +398,12 @@ public final class BrowserActivity extends Activity {
   final String name,seed;final String[] previous,created={"",""},answers={"",""},answerIds={"",""};
   final int[] blankCount={0,0};final String[] blankUrl={"",""};String writeUrl="";
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
-  String status="新規画面を確認中";long deadline;int tab=0;boolean mutation=false;
+  String status="新規画面を確認中",lastCheck="未確認";long deadline;int tab=0;boolean mutation=false;
   Bootstrap(String n,String s,String[] old){name=n;seed="[YOU]\n"+s;previous=old;}
   boolean active(){return bootstrap==this&&!isDestroyed()&&!isFinishing();}
   void update(String s){status=s;logRelay("NEW "+s);refreshArena();}
   void later(Runnable fn,long ms){handler.postDelayed(()->{if(active())fn.run();},ms);}
-  void begin(){deadline=android.os.SystemClock.elapsedRealtime()+30000;checkBlank(0);}
+  void begin(){getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);deadline=android.os.SystemClock.elapsedRealtime()+60000;checkBlank(0);}
   void eval(int t,String js,java.util.function.Consumer<JSONObject> cb){
    if(!active()||tabs.get(t).isEmpty()){finishBootstrap("画面なし");return;}
    WebView v=tabs.get(t).get(0);if(!relayOrigin(t,v.getUrl())){finishBootstrap("公式画面未確認");return;}
@@ -411,17 +411,20 @@ public final class BrowserActivity extends Activity {
    v.evaluateJavascript(js,value->{if(!active()||done[0])return;done[0]=true;handler.removeCallbacks(timeout);cb.accept(relayResult(value));});
   }
   void checkBlank(int t){
-   if(android.os.SystemClock.elapsedRealtime()>deadline){finishBootstrap("空の新規チャットを確認できない "+displayName(t));return;}
-   select(t);update(displayName(t)+" 新規画面確認");
+   if(android.os.SystemClock.elapsedRealtime()>deadline){finishBootstrap("空の新規チャットを確認できない "+displayName(t)+" / "+lastCheck);return;}
+   select(t);
    later(()->{
     WebView v=tabs.get(t).get(0);
-    if(!relayOrigin(t,v.getUrl())||!states[t].startsWith("表示完了")){later(()->checkBlank(t),1000);return;}
+    if(!relayOrigin(t,v.getUrl())||!states[t].startsWith("表示完了")){lastCheck=!relayOrigin(t,v.getUrl())?"公式画面読込待ち":"ページ状態="+states[t];update(displayName(t)+" "+lastCheck);later(()->checkBlank(t),1000);return;}
     eval(t,RelayScripts.blank(t),r->{
      String current=v.getUrl();
+     lastCheck=r.optString("status")+" / "+r.optString("reason")+" / scope="+r.optString("source")+" scopes="+r.optInt("scopes",-1)+" matching="+r.optInt("matching",-1)+" editors="+r.optInt("editors",-1)+" logs="+r.optInt("logs",-1)+" turns="+r.optInt("turns",-1);
+     if(knownThread(t,current))lastCheck+=" / 登録済みスレッド";
+     update(displayName(t)+" 新規画面確認 "+lastCheck);
      if(!"blank".equals(r.optString("status"))||knownThread(t,current)){blankCount[t]=0;later(()->checkBlank(t),1000);return;}
      if(!current.equals(blankUrl[t])){blankUrl[t]=current;blankCount[t]=0;}
      if(++blankCount[t]<3){later(()->checkBlank(t),1000);return;}
-     if(t==0){checkBlank(1);return;}
+     if(t==0){deadline=android.os.SystemClock.elapsedRealtime()+60000;lastCheck="未確認";checkBlank(1);return;}
      sendSeed(0);
     });
    },600);
@@ -444,7 +447,7 @@ public final class BrowserActivity extends Activity {
      getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().putString("partial_"+t,u).apply();
      if(t==0){sendSeed(1);return;}
      String key=RelayGuard.fingerprint(created[0],created[1],"arena","pair");
-     bootstrap=null;handler.removeCallbacksAndMessages(null);registerRoom(name,created[0],created[1]);
+     bootstrap=null;handler.removeCallbacksAndMessages(null);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);registerRoom(name,created[0],created[1]);
      String seedKey="seed:"+java.util.UUID.randomUUID();reserveHistory(key,seedKey,"YOU",seed.substring(6),3);markPosted(key,seedKey,0);markPosted(key,seedKey,1);
      for(int ai=0;ai<2;ai++)appendHistory(key,displayName(ai),answers[ai],"初回回答",ai+":"+answerIds[ai]);
      getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().remove("partial_0").remove("partial_1").apply();lastAutoOutcome="新規ARENA作成完了";refreshArena();return;
@@ -454,7 +457,7 @@ public final class BrowserActivity extends Activity {
   }
  }
  private void finishBootstrap(String why){
-  Bootstrap old=bootstrap;if(old==null)return;bootstrap=null;old.handler.removeCallbacksAndMessages(null);lastAutoOutcome="新規作成停止: "+why;logRelay(lastAutoOutcome);
+  Bootstrap old=bootstrap;if(old==null)return;bootstrap=null;old.handler.removeCallbacksAndMessages(null);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);lastAutoOutcome="新規作成停止: "+why;logRelay(lastAutoOutcome);
   if(!old.created[0].isEmpty()||!old.created[1].isEmpty())lastAutoOutcome+=" / 作成済みスレッドは保持";
   if(!old.mutation&&arenaDraft.length()==0)arenaDraft.setText(old.seed.substring(6));
   showArena(true);refreshArena();tell(lastAutoOutcome+"。BROWSERで確認後、現在のスレッドを登録できます。");
@@ -855,6 +858,6 @@ public final class BrowserActivity extends Activity {
   if(request==715&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new java.io.IOException();out.write(exportText.getBytes(java.nio.charset.StandardCharsets.UTF_8));tell("履歴を保存しました");}catch(Exception e){tell("履歴出力失敗");}exportText="";return;}
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
- @Override protected void onPause(){super.onPause();if(bootstrap!=null)finishBootstrap("画面離脱・新規作成停止");if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<3;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
+ @Override protected void onPause(){super.onPause();if(bootstrap!=null)finishBootstrap("画面離脱・新規作成停止 / "+bootstrap.lastCheck);if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<3;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
  @Override protected void onDestroy(){if(bootstrap!=null)finishBootstrap("Activity終了");stopLive("Activity終了");stopRelay("終了");destroyViews(false);super.onDestroy();}
 }

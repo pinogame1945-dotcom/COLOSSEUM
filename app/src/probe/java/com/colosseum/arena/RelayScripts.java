@@ -46,7 +46,24 @@ final class RelayScripts {
    const editorSelector="""+(tab==0?"'[data-composer-markdown][role=\"textbox\"][contenteditable=\"true\"], [data-composer-input] [role=\"textbox\"][contenteditable=\"true\"]'":"'textarea,[role=\"textbox\"][contenteditable=\"true\"]'")+"""
    ;
    const matching=scopes.filter(e=>list(e,editorSelector).some(usable));
-   const scope=matching.length===1?matching[0]:matching.length===0&&scopes.length===1?scopes[0]:null;
+   let scope=matching.length===1?matching[0]:matching.length===0&&scopes.length===1?scopes[0]:null;
+   let scopeSource=scope?'thread':'missing';
+   // On the GPT home screen the composer can be outside the thread footer.
+   // Only accept a unique composer/form with its own explicit trailing controls.
+   if(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com'){
+    if(!matching.length&&location.pathname==='/'&&!document.querySelectorAll('[data-virtualized-turn],[data-response-body],[data-message-author-role]').length){
+     const homeEditors=list(document,editorSelector).filter(usable);
+     if(homeEditors.length===1){
+      const e=homeEditors[0];
+      const parents=[e.closest('form'),e.closest('[data-composer-root]')].filter((x,i,a)=>x&&a.indexOf(x)===i&&visible(x));
+      const valid=parents.filter(x=>list(x,editorSelector).filter(usable).length===1&&list(x,'[data-composer-trailing-controls]').length===1);
+      if(valid.length&&valid.every(x=>x===valid[0]||x.contains(valid[0])||valid[0].contains(x))){
+       scope=valid.find(x=>valid.every(y=>y===x||y.contains(x)))||null;
+       scopeSource=scope?'home_composer':'missing';
+      }
+     }
+    }
+   }
    const scopeCount=scopes.length,matchingCount=matching.length;
    const busy=()=>Boolean(scope&&list(scope,'button').some(stopping));
    """;
@@ -126,16 +143,25 @@ final class RelayScripts {
  }
  static String blank(int tab){
   return prelude(tab)+"""
-   if(document.readyState!=='complete'||!scope||busy())return {status:'not_ready'};
+   const allEditors=list(document,editorSelector).filter(usable);
+   const info={ready:document.readyState,scopes:scopeCount,matching:matchingCount,source:scopeSource,editors:allEditors.length};
+   if(document.readyState!=='complete')return {status:'not_ready',reason:'document_loading',...info};
+   if(!scope)return {status:'not_ready',reason:'composer_missing',...info};
+   if(busy())return {status:'not_ready',reason:'generating',...info};
    const fields=list(scope,editorSelector).filter(usable);
-   if(fields.length!==1||norm(fields[0].isContentEditable?fields[0].innerText:fields[0].value))return {status:'not_blank'};
+   if(fields.length!==1)return {status:'not_blank',reason:'editor_count',fields:fields.length,...info};
+   if(norm(fields[0].isContentEditable?fields[0].innerText:fields[0].value))return {status:'not_blank',reason:'draft_exists',...info};
    """+(tab==0?"""
-   if(location.pathname!=='/'||document.querySelectorAll('[data-virtualized-turn],[data-response-body],[data-message-author-role]').length)return {status:'not_blank'};
+   if(location.pathname!=='/')return {status:'not_blank',reason:'not_home_route',...info};
+   const turns=document.querySelectorAll('[data-virtualized-turn],[data-response-body],[data-message-author-role]').length;
+   if(turns)return {status:'not_blank',reason:'existing_messages',turns,...info};
    """:"""
    const logs=list(document,'[role="log"]');
-   if(logs.length!==1||document.querySelectorAll('[data-message-item],[data-hatch-assistant-message-body]').length)return {status:'not_blank'};
+   if(logs.length!==1)return {status:'not_blank',reason:'log_count',logs:logs.length,...info};
+   const turns=document.querySelectorAll('[data-message-item],[data-hatch-assistant-message-body]').length;
+   if(turns)return {status:'not_blank',reason:'existing_messages',turns,...info};
    """)+"""
-   return {status:'blank'};
+   return {status:'blank',...info};
    """+"})()";
  }
 
