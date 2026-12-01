@@ -174,17 +174,30 @@ final class RelayScripts {
    const turns=list(document,'[data-virtualized-turn]');
    if(!turns.length)return {status:'turn_missing'};
    const last=turns[turns.length-1];
-   const bodies=list(last,'[data-response-body]');
-   if(bodies.length!==1)return {status:'response_ambiguous'};
+   const rawBodies=list(last,'[data-response-body]');
+   const roots=rawBodies.length?rawBodies:list(last,'[data-message-author-role="assistant"]');
+   // Nested wrappers must not repeat the same visible text.
+   const bodies=roots.filter(e=>!roots.some(other=>other!==e&&other.contains?.(e)));
+   if(!bodies.length)return {status:'response_missing',reason:'assistant_body_missing',bodyCount:0};
    const state=last.querySelector('[data-talvt-turn-state]');
    if(!state||state.getAttribute('data-talvt-turn-state')!=='complete')return {status:'turn_not_complete'};
-   const text=norm(bodies[0].innerText);
+   const ids=[...new Set(bodies.flatMap(e=>{
+    const markers=[e,...list(e,'[data-chatgpt-selection-message-id]')];
+    const found=markers.map(m=>m.getAttribute('data-chatgpt-selection-message-id')||'').filter(Boolean);
+    if(!found.length&&e.getAttribute('data-message-author-role')==='assistant'&&e.getAttribute('data-message-id'))found.push(e.getAttribute('data-message-id'));
+    return found;
+   }))];
+   // A distinct assistant ID may be an alternative answer. Never concatenate alternatives blindly.
+   if(ids.length>1)return {status:'response_ambiguous',reason:'multiple_assistant_ids',bodyCount:bodies.length,idCount:ids.length};
+   const texts=[...new Set(bodies.map(e=>norm(e.innerText)).filter(Boolean))];
+   const text=texts.join('\\n\\n');
    const users=auto?list(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]')):[];
    const parts=users.length===1?list(users[0],'.whitespace-pre-wrap'):[];
    const user=parts.length===1?norm(parts[0].innerText):users.length===1&&parts.length===0?norm(users[0].innerText):'';
    const userSource=parts.length===1?'gpt_text':users.length===1&&parts.length===0?'gpt_target':'gpt_ambiguous';
-   const marker=bodies[0].querySelector('[data-chatgpt-selection-message-id]');
-   return text?{status:'ok',text,kind:'candidate',id:marker?.getAttribute('data-chatgpt-selection-message-id')||'',user,userSource,userCount:users.length,userParts:parts.length}:{status:'no_reply'};
+   const turn=last.querySelector('[data-turn-key]');
+   const userId=last.getAttribute('data-turn-key')||turn?.getAttribute('data-turn-key')||'';
+   return text&&ids.length===1?{status:'ok',text,kind:'candidate',id:ids[0],user,userId,userSource,userCount:users.length,userParts:parts.length,bodyCount:bodies.length}:{status:'no_reply',reason:!text?'assistant_body_empty':'assistant_id_missing',bodyCount:bodies.length};
    """:"""
    const logs=list(document,'[role="log"]');
    if(logs.length!==1)return {status:'log_ambiguous'};
@@ -250,10 +263,22 @@ final class RelayScripts {
    return {status:'restored',turns:items.length,lastRole:role};
    """)+"})()";
  }
- static String posted(int tab){
+ static String posted(int tab){return postedMode(tab,false);}
+ // Before writing, only a stable current user-post marker and usable composer are required.
+ static String destination(int tab){return postedMode(tab,true);}
+ private static String postedMode(int tab,boolean destination){
   if(tab==4)return DeepSeekScripts.posted();
   if(tab==3)return GrokScripts.posted();
-  return prelude(tab)+"""
+  return prelude(tab)+"const destination="+destination+";"+"""
+   if(destination){
+    if(!scope){
+     const raw=String(document.body?.innerText||'');
+     if(raw.replace(/\\s+/g,'').includes('一時的な制限により、このチャットを読み込めません')||/temporary restriction/i.test(raw))return {status:'service_restricted'};
+     return {status:'composer_missing'};
+    }
+    if(busy())return {status:'generating'};
+    if(list(scope,editorSelector).filter(usable).length!==1)return {status:'composer_ambiguous'};
+   }
    """+(tab==0?"""
    const turns=list(document,'[data-virtualized-turn]');
    if(!turns.length)return {status:'empty'};
@@ -262,6 +287,7 @@ final class RelayScripts {
    const user=parts.length===1?norm(parts[0].innerText):users.length===1&&parts.length===0?norm(users[0].innerText):'';
    const turn=last.querySelector('[data-turn-key]');
    const marker=last.getAttribute('data-turn-key')||turn?.getAttribute('data-turn-key')||'';
+   if(destination)return marker?{status:'ready',marker}:{status:'post_marker_missing'};
    return user?{status:'posted',user,marker}:{status:'unknown'};
    """:"""
    const logs=list(document,'[role="log"]');if(logs.length!==1||getComputedStyle(logs[0]).flexDirection==='column-reverse')return {status:'unknown'};
@@ -273,6 +299,7 @@ final class RelayScripts {
    const plain=bubbles.length===1&&parts.length===0?list(bubbles[0],'[data-hatch-plain-text]'):[];
    const user=parts.length===1?norm(parts[0].innerText):plain.length===1?norm(plain[0].innerText):'';
    const marker=previous?.getAttribute('data-message-id')||'';
+   if(destination)return marker?{status:'ready',marker}:{status:'post_marker_missing'};
    return user?{status:'posted',user,marker}:{status:'unknown'};
    """)+"})()";
  }
