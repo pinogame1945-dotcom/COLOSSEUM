@@ -12,8 +12,8 @@ import java.util.ArrayList;
 import org.json.*;
 
 public final class BrowserActivity extends Activity {
- private static final String[] NAMES={"ChatGPT","Muse","Gemini","Grok","DeepSeek"};
- private static final String[] HOMES={"https://chatgpt.com/","https://muse.ai/","https://gemini.google.com/","https://grok.com/","https://chat.deepseek.com/"};
+ private static final String[] NAMES={"ChatGPT","Muse","Gemini","Grok","DeepSeek","Claude"};
+ private static final String[] HOMES={"https://chatgpt.com/","https://muse.ai/","https://gemini.google.com/","https://grok.com/","https://chat.deepseek.com/","https://claude.ai/"};
  private final ArrayList<ArrayList<WebView>> tabs=new ArrayList<>();
  private final String[] states=new String[NAMES.length], results=new String[NAMES.length];
  private final Button[] buttons=new Button[NAMES.length];
@@ -70,7 +70,7 @@ public final class BrowserActivity extends Activity {
  private RestoreProbe restoreProbe;
  private boolean restoreBlocked=false;
  private boolean loadingRoom=false;
- private final String[] wanted={"","","","",""};
+ private final String[] wanted={"","","","","",""};
  private int roomMask=Participants.LEGACY,targetMask=0;
  private int[] members(){return Participants.tabs(roomMask);}
  private String roomField(int i){return i==0?"gpt":i==1?"muse":i==3?"grok":"deepseek";}
@@ -173,10 +173,15 @@ public final class BrowserActivity extends Activity {
   return w;
  }
  
+ private boolean inspectionOrigin(int tab,String url){
+  if(!https(url))return false;
+  String host=Uri.parse(url).getHost();
+  return tab==4?"chat.deepseek.com".equalsIgnoreCase(host):tab==5?"claude.ai".equalsIgnoreCase(host):true;
+ }
  private void inspectDom(){
   if(clearing||relaying||inspecting||live!=null||bootstrap!=null||tabs.get(selected).isEmpty())return;
   final int tab=selected;final WebView w=current();final String url=w.getUrl();
-  if(!https(url)||tab==4&&!"chat.deepseek.com".equalsIgnoreCase(Uri.parse(url).getHost())){tell("対象の公式HTTPSチャット画面を開いてください");return;}
+  if(!inspectionOrigin(tab,url)){tell("対象の公式HTTPSチャット画面を開いてください");return;}
   new AlertDialog.Builder(this).setTitle(NAMES[tab]+" / DOM解析")
    .setItems(new String[]{"構造のみ（ナビゲーション含む）","要素をタップして解析（操作しない）","本文付き（テスト文章のみ）"},(d,i)->{
     if(i==1)armTapInspection(tab,w,url);
@@ -222,7 +227,7 @@ public final class BrowserActivity extends Activity {
  private void quickInspection(){
   if(clearing||relaying||inspecting||tabs.get(selected).isEmpty())return;
   WebView w=current();String url=w.getUrl();
-  if(!https(url)||selected==4&&!"chat.deepseek.com".equalsIgnoreCase(Uri.parse(url).getHost())){tell("対象の公式HTTPSチャット画面を開いてください");return;}
+  if(!inspectionOrigin(selected,url)){tell("対象の公式HTTPSチャット画面を開いてください");return;}
   runInspection(selected,w,url,false,true);
  }
  private void runInspection(int tab,WebView w,String url,boolean includeText,boolean quick){runInspectionScript(tab,w,url,includeText,quick,DomInspector.script(includeText),false);}
@@ -243,7 +248,7 @@ public final class BrowserActivity extends Activity {
    history.add(stamp+" / "+(tap?"TAP":quick?"QUICK":includeText?"TEXT":"STRUCTURE")+" / "+r.optString("summary"));
    while(history.size()>6)history.remove(0);
    if(quick){tell(NAMES[tab]+" 状態記録 "+history.size()+"/6");return;}
-   String reportText="COLOSSEUM DOM INSPECTOR v0.22.1 / "+NAMES[tab]+"\n"+r.optString("report");
+   String reportText="COLOSSEUM DOM INSPECTOR v0.32 / "+NAMES[tab]+"\n"+r.optString("report");
    lastInspection[tab]=reportText;
    try{showInspection(tab);}catch(RuntimeException e){logRelay("DOM レポート表示失敗 "+e.getClass().getSimpleName());tell("解析結果の表示失敗: "+e.getClass().getSimpleName());}
   });
@@ -1663,7 +1668,7 @@ public final class BrowserActivity extends Activity {
  private void select(int n){if(clearing)return;cancelTapInspection();selected=n;ensureTab(n);if(live==null)getPreferences(MODE_PRIVATE).edit().putInt("selected",n).apply();attach();refreshArena();}
  private void clearExecutionShield(){if(executionShield!=null){View old=executionShield;executionShield=null;detach(old);}}
  private void attach(){frame.removeAllViews();executionShield=null;WebView w=current();detach(w);frame.addView(w,new FrameLayout.LayoutParams(-1,-1));if(live!=null||bootstrap!=null){executionShield=new View(this);executionShield.setClickable(true);executionShield.setContentDescription("実行中・操作停止");frame.addView(executionShield,new FrameLayout.LayoutParams(-1,-1));}refresh();}
- private void refresh(){if(tabs.get(selected).isEmpty())return;for(int i=0;i<NAMES.length;i++)buttons[i].setEnabled(i!=selected);String url=current().getUrl();String host=url==null?"未読込":Uri.parse(url).getHost();status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setText(NAMES[selected]+" | "+(attachmentSequence==selected&&!attachmentStage.isEmpty()?attachmentStage:states[selected]+(selected==2?" / 手動検証":"")));report.setText("手動判定: "+results[selected]);}
+ private void refresh(){if(tabs.get(selected).isEmpty())return;for(int i=0;i<NAMES.length;i++)buttons[i].setEnabled(i!=selected);String url=current().getUrl();String host=url==null?"未読込":Uri.parse(url).getHost();status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setText(NAMES[selected]+" | "+(attachmentSequence==selected&&!attachmentStage.isEmpty()?attachmentStage:states[selected]+(selected==2||selected==5?" / 手動検証":"")));report.setText("手動判定: "+results[selected]);}
  private void back(){WebView w=current();if(w.canGoBack())w.goBack();else if(tabs.get(selected).size()>1)closePopup(selected,w);}
  @Override public void onBackPressed(){if(tapInspector!=null){cancelTapInspection();tell("要素選択を解除しました");return;}if(bootstrap!=null){finishBootstrap("戻る操作");return;}if(arenaOpen){showArena(false);return;}if(live!=null){stopLive("戻る操作");return;}if(clearing)return;if(current().canGoBack()||tabs.get(selected).size()>1)back();else super.onBackPressed();}
  private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
