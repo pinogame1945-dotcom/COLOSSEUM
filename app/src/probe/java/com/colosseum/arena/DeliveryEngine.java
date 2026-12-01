@@ -85,6 +85,27 @@ final class DeliveryEngine {
   }
   reply.put("replyTo",refs).put("parentBatch",keys.get(0)).put("postId",post);
  }
+ static String summary(JSONObject e){
+  int total=0,done=0,cancelled=0;
+  for(int to:Participants.tabs(Participants.SUPPORTED)){
+   JSONObject r=record(e,to);if(r==null)continue;total++;
+   if(COMPLETE.equals(r.optString("state")))done++;
+   else if(CANCELLED.equals(r.optString("state"))||MentionRouting.cancelled(e,to))cancelled++;
+  }
+  return total==0?"":"回答確認 "+done+"/"+total+(cancelled>0?" / 取消 "+cancelled:"");
+ }
+ static String detail(JSONObject e){
+  StringBuilder b=new StringBuilder("MESSAGE ").append(e.optString("id"));
+  if(!e.optString("parentBatch").isEmpty())b.append("\nPARENT BATCH ").append(e.optString("parentBatch")).append(" / REPLY TO ").append(e.optString("replyTo"));
+  for(int to:Participants.tabs(Participants.SUPPORTED)){
+   JSONObject r=record(e,to);if(r==null)continue;
+   b.append("\nREQUEST ").append(r.optString("id")).append(" / ").append(MentionRouting.name(to)).append(" / ").append(r.optString("state"));
+   if(!r.optString("group").isEmpty())b.append(" / group=").append(r.optString("group"));
+   if(!r.optString("post").isEmpty())b.append(" / post=").append(r.optString("post"));
+   if(!r.optString("reply").isEmpty())b.append(" / reply=").append(r.optString("reply"));
+  }
+  return b.toString();
+ }
  static MentionRouting.Delivery envelope(JSONArray a,Job j,boolean teach,int mask){
   List<String> keys=new ArrayList<>();StringBuilder b=new StringBuilder(),context=new StringBuilder();
   if(teach)b.append(MentionRouting.rules(mask));
