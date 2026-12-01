@@ -408,7 +408,7 @@ final class RelayScripts {
    const el=fields[0];
    const check=inspectDraft(el,body);
    if(check.match==='none')return {status:'draft_changed',...check};
-   if(token){const p=window.__colosseumOwnedDraft;if(!p||!p.valid||p.token!==token||p.el!==el)return {status:'draft_changed',reason:'ownership_changed',...check};}
+   if(token){const p=window.__colosseumOwnedDraft;if(!p||!p.valid||p.token!==token||p.el!==el||list(scope,'img,[data-testid*="attachment"],[data-testid*="file-preview"]').length)return {status:'draft_changed',reason:'ownership_changed',...check};}
    const candidates=list(scope,'button').filter(e=>/^(send|send message|送信|メッセージを送信)$/i.test(label(e))||e.getAttribute('data-testid')==='send-button');
    const enabled=candidates.filter(usable);
    if(candidates.length>1||enabled.length>1)return {status:'send_ambiguous',count:candidates.length,enabled:enabled.length};
