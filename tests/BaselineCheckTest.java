@@ -9,6 +9,11 @@ public final class BaselineCheckTest{
   eq(c.observe("generating",false,"","",""),BaselineCheck.Result.WAIT);
   eq(c.observe("ok",true,"b","b","u"),BaselineCheck.Result.WAIT);
   eq(c.observe("ok",true,"b","b","u"),BaselineCheck.Result.READY);
+  c=new BaselineCheck();eq(c.observe("ok",true,"a","a","u"),BaselineCheck.Result.WAIT);
+  for(int i=0;i<1000;i++)c.deferGeneration();
+  if(c.attempts()!=1)throw new AssertionError("generation consumed baseline attempts");
+  eq(c.observe("ok",true,"a","a","u"),BaselineCheck.Result.WAIT);
+  eq(c.observe("ok",true,"a","a","u"),BaselineCheck.Result.READY);
   c=new BaselineCheck();for(int i=0;i<BaselineCheck.MAX-1;i++)eq(c.observe("no_reply",false,"","",""),BaselineCheck.Result.WAIT);
   eq(c.observe("no_reply",false,"","",""),BaselineCheck.Result.EXHAUSTED);
   eq(new BaselineCheck().observe("origin",false,"","",""),BaselineCheck.Result.BLOCKED);

@@ -7,6 +7,7 @@ final class BaselineCheck{
  private static final Set<String> RETRY=Set.of("ok","composer_missing","generating","no_reply","turn_missing","turn_not_complete","response_ambiguous","response_missing","log_ambiguous","order_ambiguous");
  private int attempts=0,stable=0;private String id="",text="",user="";
  int attempts(){return attempts;}
+ void deferGeneration(){stable=0;id="";text="";user="";}
  Result observe(String status,boolean candidate,String nextId,String nextText,String nextUser){
   attempts++;
   if(candidate&&!nextId.isEmpty()&&!nextText.trim().isEmpty()){

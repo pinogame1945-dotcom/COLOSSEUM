@@ -9,6 +9,7 @@ final class DestinationCheck {
  private int attempts=0,stable=0;
  DestinationCheck(String expected,String user){this.expected=expected;this.user=user;}
  int attempts(){return attempts;}
+ void deferGeneration(){stable=0;}
  Result observe(String state,boolean candidate,String id,String userId){
   attempts++;
   if(expected.isEmpty())return Result.BLOCKED;

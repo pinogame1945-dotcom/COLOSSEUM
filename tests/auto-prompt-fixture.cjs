@@ -6,13 +6,13 @@ function el(text='',attrs={},map={}){
 }
 function run(ambiguous=false,restricted=false,withComposer=false,mode='plain'){
  const editor=el(),scope=el('',{}, {'button':[]});
- scope.querySelectorAll=s=>s==='button'?[]:[editor];
+ scope.querySelectorAll=s=>s==='button'?(tab===0&&mode==='busy'?[el('',{'data-testid':'stop-button'})]:[]):[editor];
  let doc;
  if(tab===0){
   const marker=el('',{'data-chatgpt-selection-message-id':'answer-2'});
   const content=el('answer',{}, {'[data-chatgpt-selection-message-id]':[marker]});
   const user=el('hello\nCopy Edit',{}, {'.whitespace-pre-wrap':ambiguous?[el('hello'),el('other')]:[el('hello')]});
-  const state=el('',{'data-talvt-turn-state':'complete'});
+  const state=el('',{'data-talvt-turn-state':mode==='partial'?'streaming':'complete'});
   const extra=el('extra',{}, {'[data-chatgpt-selection-message-id]':[mode==='alternatives'?el('',{'data-chatgpt-selection-message-id':'other'}):marker]});
   const fallback=el('answer',{'data-message-author-role':'assistant','data-message-id':'answer-2'});
   const bodies=mode==='no-body'||mode==='fallback'?[]:mode==='multi'||mode==='alternatives'?[content,extra]:[content];
@@ -40,7 +40,7 @@ if(tab===1){
  assert.equal(grouped.status,'ok');assert.equal(grouped.text,'answer\n\n[成果物カード 1件（ファイル未転送）]');
  assert.equal(grouped.id,'muse-turn:turn-2');assert.equal(grouped.userId,'user-2');assert.equal(grouped.artifactCount,1);assert.equal(grouped.groupItems,2);
  const file=run(false,false,false,'file-only');assert.equal(file.status,'ok');assert.equal(file.text,'[成果物カード 1件（ファイル未転送）]');
- assert.equal(run(false,false,false,'busy').status,'generating');
+ const busy=run(false,false,false,'busy');assert.equal(busy.status,'generating');assert.equal(busy.progressChars,6);assert.equal(busy.text,undefined);
 }
 assert.equal(run(true).user,'');
 if(tab===0){
@@ -49,5 +49,7 @@ if(tab===0){
  assert.equal(run(false,false,false,'alternatives').status,'response_ambiguous');
  assert.equal(run(false,false,false,'fallback').text,'answer');
  assert.equal(run(false,false,false,'no-body').status,'response_missing');
+ const busy=run(false,false,false,'busy');assert.equal(busy.status,'generating');assert.equal(busy.progressChars,6);assert.equal(busy.text,undefined);
+ const partial=run(false,false,false,'partial');assert.equal(partial.status,'turn_not_complete');assert.equal(partial.progressChars,6);assert.equal(partial.text,undefined);
 }
 console.log('PASS auto prompt fixture',tab);

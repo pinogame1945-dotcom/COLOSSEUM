@@ -21,6 +21,12 @@ public final class DestinationCheckTest{
   eq(c.observe("generating",false,"",""),DestinationCheck.Result.EXHAUSTED);
   c=new DestinationCheck("a","");
   eq(c.observe("origin",false,"",""),DestinationCheck.Result.BLOCKED);
+  c=new DestinationCheck("a","u");
+  eq(c.observe("ok",true,"a","u"),DestinationCheck.Result.WAIT);
+  for(int i=0;i<1000;i++)c.deferGeneration();
+  if(c.attempts()!=1)throw new AssertionError("generation consumed destination attempts");
+  eq(c.observe("ok",true,"a","u"),DestinationCheck.Result.WAIT);
+  eq(c.observe("ok",true,"a","u"),DestinationCheck.Result.READY);
   System.out.println("PASS destination preflight");
  }
 }

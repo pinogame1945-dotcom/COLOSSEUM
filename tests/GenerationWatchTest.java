@@ -15,6 +15,8 @@ public final class GenerationWatchTest{
   yes(w.expired(190000));w.observe(15000,"generating",-1);yes(w.expired(190000));
   w=new GenerationWatch(0);w.observe(1000,"turn_not_complete",100);
   w.observe(150000,"turn_not_complete",200);yes(!w.expired(329999));yes(w.expired(330000));
+  w=new GenerationWatch(0);w.observe(1000,"generating",1);
+  w.observe(180000,"ok",1);yes(!w.expired(189999));yes(w.expired(190000));
   yes(w.report(0,"generating"));yes(!w.report(1000,"generating"));yes(w.report(1000,"ready"));yes(w.report(11000,"ready"));
   System.out.println("PASS generation inactivity watchdog");
  }

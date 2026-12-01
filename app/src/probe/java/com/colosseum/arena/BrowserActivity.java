@@ -1328,17 +1328,22 @@ public final class BrowserActivity extends Activity {
   void baseline(int tab){
    update(NAMES[tab]+" 基準確認");select(tab);
    BaselineCheck gate=new BaselineCheck();
-   long until=android.os.SystemClock.elapsedRealtime()+180000L;
-   later(()->readBaseline(tab,gate,until),400);
+   GenerationWatch watch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());
+   later(()->readBaseline(tab,gate,watch),400);
   }
-  void readBaseline(int tab,BaselineCheck gate,long until){
-   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("基準取得タイムアウト "+NAMES[tab]);return;}
+  void readBaseline(int tab,BaselineCheck gate,GenerationWatch watch){
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("基準取得タイムアウト "+NAMES[tab]);return;}
    eval(tab,RelayScripts.autoRead(tab),r->{
     String state=r.optString("status");
+    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state,r.optInt("progressChars",-1));
+    if(GenerationWatch.generationState(state)){
+     gate.deferGeneration();if(watch.report(now,state))update(NAMES[tab]+" 基準・生成終了待ち");
+     later(()->readBaseline(tab,gate,watch),2000);return;
+    }
     BaselineCheck.Result result=gate.observe(state,candidate(r),r.optString("id"),r.optString("text"),r.optString("userId"));
     logRelay("AUTO 基準確認 "+NAMES[tab]+" / "+gate.attempts()+" / "+state+" / "+result+" / last="+r.optString("lastRole","unknown")+" turns="+r.optInt("turns",-1)+" reason="+r.optString("reason"));
     if(result==BaselineCheck.Result.BLOCKED||result==BaselineCheck.Result.EXHAUSTED){stopLive("基準取得失敗 "+NAMES[tab]+" "+state+" / "+r.optString("reason"));return;}
-    if(result==BaselineCheck.Result.WAIT){String phase=NAMES[tab]+" 基準・回答待ち ("+state+(r.optString("reason").isEmpty()?"":"/"+r.optString("reason"))+")";autoStatus.setText("AUTO: "+phase+" / "+progress());LiveRelayService.update(phase);refreshArena();later(()->readBaseline(tab,gate,until),2000);return;}
+    if(result==BaselineCheck.Result.WAIT){String phase=NAMES[tab]+" 基準・回答待ち ("+state+(r.optString("reason").isEmpty()?"":"/"+r.optString("reason"))+")";autoStatus.setText("AUTO: "+phase+" / "+progress());LiveRelayService.update(phase);refreshArena();later(()->readBaseline(tab,gate,watch),2000);return;}
     lastId[tab]=r.optString("id");lastUserId[tab]=r.optString("userId");seen.add(tab+":"+lastId[tab]);
     who=tab;stableId="";stableText="";stable=0;replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());waitReply(true);
    });
@@ -1412,6 +1417,7 @@ public final class BrowserActivity extends Activity {
   boolean bindReceipt(String marker){
    if(!PostReceipt.matches(beforePost,confirmedPost,marker))return false;
    boolean newBinding=confirmedPost.isEmpty();confirmedPost=marker;
+   if(newBinding&&replyWatch!=null)replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());
    if(receiptDone)return !newBinding||persist();
    confirmReceipt();return active();
   }
@@ -1494,8 +1500,8 @@ public final class BrowserActivity extends Activity {
    // Require a stable actual user-post marker instead. Other providers retain their existing gate.
    later(()->{
     if(to==0||to==1||to==5){checkPostDestination(to,"",0,new GenerationWatch(android.os.SystemClock.elapsedRealtime()));return;}
-    if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),android.os.SystemClock.elapsedRealtime()+180000L);
-    else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));
+    if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),new GenerationWatch(android.os.SystemClock.elapsedRealtime()));
+    else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]),new GenerationWatch(android.os.SystemClock.elapsedRealtime()));
    },400);
   }
   void checkPostDestination(int to,String previous,int stableCount,GenerationWatch watch){
@@ -1517,26 +1523,37 @@ public final class BrowserActivity extends Activity {
     prepareDestinationDraft(to);
    });
   }
-  void recipientBaseline(int to,BaselineCheck gate,long until){
-   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("宛先基準タイムアウト "+NAMES[to]);return;}
+  void recipientBaseline(int to,BaselineCheck gate,GenerationWatch watch){
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先基準タイムアウト "+NAMES[to]);return;}
    eval(to,RelayScripts.autoRead(to),r->{
     String state=r.optString("status");
+    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state,r.optInt("progressChars",-1));
+    if(GenerationWatch.generationState(state)){
+     gate.deferGeneration();if(watch.report(now,state))update(NAMES[to]+" 宛先AIの生成終了待ち（未送信）");
+     later(()->recipientBaseline(to,gate,watch),1000);return;
+    }
     BaselineCheck.Result result=gate.observe(state,candidate(r),r.optString("id"),r.optString("text"),r.optString("userId"));
-    if(result==BaselineCheck.Result.WAIT){update(NAMES[to]+" 宛先確認中 ("+state+")");later(()->recipientBaseline(to,gate,until),1000);return;}
+    if(result==BaselineCheck.Result.WAIT){update(NAMES[to]+" 宛先確認中 ("+state+")");later(()->recipientBaseline(to,gate,watch),1000);return;}
     if(result!=BaselineCheck.Result.READY){stopLive("宛先基準取得失敗 "+NAMES[to]+" / "+state);return;}
     lastId[to]=r.optString("id");lastUserId[to]=r.optString("userId");seen.add(to+":"+lastId[to]);
-    checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));
+    checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]),new GenerationWatch(android.os.SystemClock.elapsedRealtime()));
    });
   }
-  void checkDestination(int to,DestinationCheck check){
+  void checkDestination(int to,DestinationCheck check,GenerationWatch watch){
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先確認タイムアウト（進展なし・未送信） "+NAMES[to]);return;}
    eval(to,RelayScripts.autoRead(to),before->{
     String state=before.optString("status");
+    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state,before.optInt("progressChars",-1));
+    if(GenerationWatch.generationState(state)){
+     check.deferGeneration();if(watch.report(now,state))update(NAMES[to]+" 宛先AIの生成終了待ち（未送信）");
+     later(()->checkDestination(to,check,watch),1000);return;
+    }
     DestinationCheck.Result result=check.observe(state,candidate(before),before.optString("id"),before.optString("userId"));
     logRelay("AUTO 宛先確認 "+NAMES[to]+" / "+check.attempts()+"/"+DestinationCheck.MAX+" / "+state+" / "+result+" / sameId="+lastId[to].equals(before.optString("id")));
     if(result==DestinationCheck.Result.CHANGED){stopLive("宛先の発言が変化 "+NAMES[to]);return;}
     if(result==DestinationCheck.Result.BLOCKED){stopLive("宛先確認停止 "+NAMES[to]+" / "+state);return;}
     if(result==DestinationCheck.Result.EXHAUSTED){stopLive("宛先確認タイムアウト "+NAMES[to]+" / "+state);return;}
-    if(result==DestinationCheck.Result.WAIT){later(()->checkDestination(to,check),1000);return;}
+    if(result==DestinationCheck.Result.WAIT){later(()->checkDestination(to,check,watch),1000);return;}
     eval(to,RelayScripts.posted(to),posted->{
      String marker=posted.optString("marker");
      if(!"posted".equals(posted.optString("status"))||marker.isEmpty()||!marker.equals(lastUserId[to])||restoredRun&&!beforePost.isEmpty()&&!beforePost.equals(marker)){stopLive("宛先投稿ID未確認・自動再送なし");return;}
