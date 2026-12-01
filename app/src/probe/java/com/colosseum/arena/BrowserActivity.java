@@ -1236,7 +1236,7 @@ public final class BrowserActivity extends Activity {
  }
  private final class LiveRelay {
   final WebView[] pages;final String[] urls;final int first,limit,mask;final String pair;
-  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="";long sendReadyUntil=0;
+  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="",recoveringDraftToken="";long sendReadyUntil=0;
   final HumanQueue queue=new HumanQueue();final java.util.ArrayList<String> deliveryKeys=new java.util.ArrayList<>(),requestKeys=new java.util.ArrayList<>();boolean teachRules=false;
   boolean pauseRequested=false,atBoundary=false,dispatching=false,humanClickIssued=false;
    int humanWaitFrom=-1;
@@ -1434,7 +1434,7 @@ public final class BrowserActivity extends Activity {
    if(job==null){stopLive("配送要求なし・自動再送なし");return false;}
    int to=job.to;String request=job.primary();JSONObject event=ArenaHistory.find(a,request);
    if(event==null){stopLive("発言履歴なし");return false;}
-   dispatchAuthor=event.optString("author");dispatchKind=job.kind;
+   dispatchAuthor=event.optString("author");dispatchKind=job.kind;recoveringDraftToken="";
    teachRules=(getSharedPreferences("mention_rules_v3",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
    MentionRouting.Delivery d=DeliveryEngine.conversationEnvelope(a,job,teachRules,mask);
    
@@ -1551,7 +1551,7 @@ public final class BrowserActivity extends Activity {
        if("send_ready".equals(stateNow)||"send_wait".equals(stateNow)){
          restoredRun=false;
          if(to==0&&imagePending==0){JSONObject proof=draftProof();if(!proofMatches(proof)||!body.equals(proof.optString("body"))){stopLive("再開下書き所有未確認・公式画面で確認");return;}
-          eval(to,RelayScripts.ownedDraft(proof.optString("token"),body,false),checked->{if(!"draft_owned".equals(checked.optString("status"))){stopLive("再開下書き所有未確認・公式画面で確認");return;}readyToSend(to,0);});return;}
+          eval(to,RelayScripts.ownedDraft(proof.optString("token"),body,false),checked->{if(!"draft_owned".equals(checked.optString("status"))){stopLive("再開下書き所有未確認・公式画面で確認");return;}recoveringDraftToken=proof.optString("token");readyToSend(to,0);});return;}
          readyToSend(to,0);return;}
        if(!"draft_changed".equals(stateNow)){stopLive("再開下書き確認失敗 "+stateNow);return;}
        restoredRun=false;writeDraft(to);
@@ -1567,7 +1567,7 @@ public final class BrowserActivity extends Activity {
       eval(to,RelayScripts.ownedDraft(token,prior,false),checked->{
        String state=checked.optString("status");
        if("draft_owned".equals(state)){
-        if(body.equals(prior)){later(()->readyToSend(to,0),350);return;}
+        if(body.equals(prior)){recoveringDraftToken=token;later(()->readyToSend(to,0),350);return;}
         eval(to,RelayScripts.ownedDraft(token,prior,true),cleared->{if(!"draft_cleared".equals(cleared.optString("status"))){stopLive("旧下書き消去未確認・公式画面で確認");return;}if(!forgetDraftProof()){stopLive("下書き記録保存失敗");return;}writeFreshDraft(to);});return;
        }
        if(!"draft_empty".equals(state)){stopLive("下書き所有未確認・削除しません");return;}
@@ -1579,6 +1579,7 @@ public final class BrowserActivity extends Activity {
     writeFreshDraft(to);
    }
    void writeFreshDraft(int to){
+    recoveringDraftToken="";
      final String token=to==0&&imagePending==0?java.util.UUID.randomUUID().toString():"";
     eval(to,RelayScripts.writeOwned(to,body,false,token),r->{
      logRelay("AUTO fill "+NAMES[to]+" / "+r.optString("status")+relayCounts(r));
@@ -1602,7 +1603,7 @@ public final class BrowserActivity extends Activity {
     phase="click";dispatchTo=to;if(!persist())return;
      final JSONObject previousProof=to==0?draftProof():null;
      if(to==0&&!forgetDraftProof()){phase="dispatch";stopLive("下書き記録保存失敗・クリックなし");return;}
-    eval(to,RelayScripts.sendPreparedOwned(to,body,true,checkPreview,attachmentName,attachmentIsImage,previousProof!=null&&proofMatches(previousProof)&&body.equals(previousProof.optString("body"))?previousProof.optString("token"):""),clicked->{
+    eval(to,RelayScripts.sendPreparedOwned(to,body,true,checkPreview,attachmentName,attachmentIsImage,recoveringDraftToken),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){
       String stateAfter=clicked.optString("status");
       if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";if(previousProof!=null&&proofMatches(previousProof))draftPrefs().edit().putString(pair,previousProof.toString()).commit();stopLive("送信未実行 "+stateAfter+relayCounts(clicked));return;}
