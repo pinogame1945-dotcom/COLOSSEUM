@@ -114,6 +114,8 @@ public class BrowserActivity extends Activity {
  private boolean autoScroll=true;
  private int rounds=3,startAI=0;
  private String exportText="";
+ private static final int LOG_EXPORT_REQUEST=716;
+ private String pendingLogExport="";
  private Bootstrap bootstrap;
  private LinearLayout creationPanel;
  private TextView creationTitle,creationSteps,creationElapsed,creationDetail;
@@ -142,6 +144,7 @@ public class BrowserActivity extends Activity {
   BrowserActivity existing=slots[slot()];
   if(existing!=null&&existing!=this&&!existing.isDestroyed()&&!existing.isFinishing()){finish();return;}
   slots[slot()]=this;initialized=true;
+  if(saved!=null)pendingLogExport=saved.getString("pending_log_export","");
   String requested=requestedRooms[slot()];requestedRooms[slot()]=null;
   if(requested==null&&saved!=null)requested=saved.getString("arena_room_id");
   flight=new FlightRecorder();
@@ -394,10 +397,51 @@ public class BrowserActivity extends Activity {
   while(relayLog.size()>1000)relayLog.remove(0);
   if(flight!=null)flight.recordRelayEvent(msg);
  }
+ private String relayLogSnapshot(){return relayLog.isEmpty()?"記録なし":String.join("\n",relayLog);}
  private void showRelayLog(){
-  String text=relayLog.isEmpty()?"記録なし":String.join("\n",relayLog);
-  new AlertDialog.Builder(this).setTitle("中継ログ（本文なし）").setMessage(text)
-   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(text)).setNeutralButton("診断ログ",(d,i)->showFlightLog()).show();
+  ScrollView scroll=new ScrollView(this);TextView t=label(relayLogSnapshot(),11);t.setTextColor(Color.DKGRAY);t.setTextIsSelectable(true);scroll.addView(t);
+  new AlertDialog.Builder(this).setTitle("中継ログ（本文なし）").setView(scroll)
+   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(relayLogSnapshot())).setNeutralButton("TXT・診断",(d,i)->showLogExportOptions()).show();
+ }
+ private void showLogExportOptions(){
+  new AlertDialog.Builder(this).setTitle("ログ出力").setItems(new String[]{"中継ログをTXT保存","中継ログ＋BLACK BOXをTXT保存","BLACK BOXを表示"},(d,i)->{
+   if(i==0)exportLogs("relay");else if(i==1)exportLogs("combined");else showFlightLog();
+  }).setNegativeButton("取消",null).show();
+ }
+ private java.io.File logExportFile(String name){
+  if(name==null||!name.matches("log-export-slot"+(slot()+1)+"-[a-f0-9-]{36}\\.txt"))return null;
+  return new java.io.File(getCacheDir(),name);
+ }
+ private void exportLogs(String kind){
+  if(!pendingLogExport.isEmpty()){tell("保存処理中です");return;}
+  String relay="relay".equals(kind)||"combined".equals(kind)?relayLogSnapshot():"";
+  String black="blackbox".equals(kind)||"combined".equals(kind)?flight.snapshot():"";
+  String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.JAPAN).format(new java.util.Date());
+  String text="COLOSSEUM diagnostic export / slot "+(slot()+1)+" / "+stamp+"\n";
+  if(!relay.isEmpty())text+="\n[RELAY LOG]\n"+relay+"\n";
+  if(!black.isEmpty())text+="\n[BLACK BOX]\n"+black+"\n";
+  String name="log-export-slot"+(slot()+1)+"-"+java.util.UUID.randomUUID()+".txt";
+  java.io.File file=logExportFile(name);
+  try{
+   if(file==null)throw new java.io.IOException("invalid cache name");
+   try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+   pendingLogExport=name;
+   startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"COLOSSEUM-"+kind+"-slot"+(slot()+1)+"-"+stamp+".txt"),LOG_EXPORT_REQUEST);
+  }catch(Exception e){pendingLogExport="";if(file!=null)file.delete();tell("ログ保存画面を開けません");}
+ }
+ private void finishLogExport(int result,Intent data){
+  java.io.File file=logExportFile(pendingLogExport);pendingLogExport="";
+  if(result!=RESULT_OK||data==null||data.getData()==null){if(file!=null)file.delete();return;}
+  if(file==null||!file.isFile()){tell("ログ出力元が見つかりません。再度保存してください");return;}
+  final Uri uri=data.getData();
+  new Thread(()->{
+   boolean ok=false;
+   try(java.io.InputStream in=new java.io.FileInputStream(file);java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+    if(out==null)throw new java.io.IOException("no output stream");
+    byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);out.flush();ok=true;
+   }catch(Exception e){ok=false;}finally{file.delete();}
+   final boolean saved=ok;runOnUiThread(()->tell(saved?"ログTXTを保存しました":"ログTXTの保存に失敗しました"));
+  },"log-export").start();
  }
  private void toggleRelay(){
   boolean on=!relayGuard.enabled();stopRelay("中継 "+(on?"ON":"OFF"));relayGuard.setEnabled(on);
@@ -1830,7 +1874,7 @@ public class BrowserActivity extends Activity {
   final String text=flight.snapshot();
   ScrollView scroll=new ScrollView(this);TextView t=label(text,11);t.setTextColor(Color.DKGRAY);t.setTextIsSelectable(true);scroll.addView(t);
   new AlertDialog.Builder(this).setTitle("BLACK BOX / 本文なし").setView(scroll)
-   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(text)).show();
+   .setNegativeButton("閉じる",null).setPositiveButton("コピー",(d,i)->copyInspection(flight.snapshot())).setNeutralButton("TXT保存",(d,i)->exportLogs("blackbox")).show();
  }
  private final class FlightRecorder {
   final java.util.concurrent.ScheduledExecutorService worker=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
@@ -2002,12 +2046,13 @@ public class BrowserActivity extends Activity {
  private void destroyViews(boolean clear){resetAttachmentSequence();attachments.clear();frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==LOG_EXPORT_REQUEST){finishLogExport(result,data);return;}
   if(request==AttachmentProbe.REQUEST){attachments.result(result,data);refreshArena();return;}
   if(request==715&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new java.io.IOException();out.write(exportText.getBytes(java.nio.charset.StandardCharsets.UTF_8));tell("履歴を保存しました");}catch(Exception e){tell("履歴出力失敗");}exportText="";return;}
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
  @Override protected void onResume(){super.onResume();if(!initialized)return;activityForeground=true;foregroundSlot=this;if(live!=null)logRelay("MUSE DIAG LIFECYCLE / RESUME");handleRequestedRoom();rememberSelectedRoom();if(arenaOpen){checkRoomLoaded();refreshArena();}else if(attachmentSequence==selected&&attachments.valid()&&attachments.handed(selected)&&attachments.image()&&!attachments.chooserPending()){final int tab=selected;final WebView w=current();final String url=w.getUrl();final int ticket=++attachmentTicket;tapHandler.postDelayed(()->pollImagePreview(tab,w,url,ticket,0,0),500);}}
  @Override protected void onPause(){if(!initialized){super.onPause();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("画面離脱");if(directImageRun!=null)directImageRun.fail("画面離脱");activityForeground=false;if(live!=null)logRelay("MUSE DIAG LIFECYCLE / PAUSE");super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
- @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(initialized)out.putString("arena_room_id",roomId);}
+ @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(initialized){out.putString("arena_room_id",roomId);out.putString("pending_log_export",pendingLogExport);}}
  @Override protected void onDestroy(){if(!initialized){super.onDestroy();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("Activity終了");resetAttachmentSequence();attachments.clear();activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);if(flight!=null)flight.close();if(slots[slot()]==this)slots[slot()]=null;updatePeer();super.onDestroy();}
 }
