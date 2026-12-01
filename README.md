@@ -143,3 +143,6 @@ Read the user bubble's observed p.whitespace-pre-wrap.break-words descendants, p
 
 ## v0.34.2 — Delivery lifecycle
 Explicit new START or YOU after STOP abandons old delivery requests while preserving conversation, confirmed receipts and context-sharing flags. Ordinary resume retains the saved dispatch/click/wait state. At a safe boundary, retire stale stopped and attempted destinations from older versions without marking them posted or canceling untouched recipients. Old canceled requests remain eligible as context, never as direct requests. If all visible answers are old closed requests, submit a new YOU message. Device verification required.
+
+## v0.34.3 — Post identity
+All providers: remove post-send rendered prompt equality from bootstrap, receipt, reply and uncertain-click recovery. Preserve pre-click draft verification, previous post marker, fresh assistant ID, stable completed reply and thread checks. Bind the new user-post marker to the delivery and checkpoint it. Existing wait checkpoints without a bound marker learn the first new marker; no automatic re-click. A new ID cannot prove server-side text fidelity or distinguish a concurrent post from another device before binding; avoid editing the same thread during relay/recovery. The old Claude prompt-comparison helper is removed.
