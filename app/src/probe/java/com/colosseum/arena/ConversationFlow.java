@@ -17,7 +17,7 @@ final class ConversationFlow {
   String key=e.optString("id"),body=e.optString("body");
   if(explicitHuman){
    if(who==next)next=Participants.next(mask,who);
-   e.put("routePlanned",true).put("route",0).put("routeControl",MentionRouting.control(body)==MentionRouting.STOP?MentionRouting.STOP:MentionRouting.NONE);
+   e.put("routePlanned",true).put("route",0).put("routeControl",MentionRouting.control(body));
    return;
   }
   if(collecting()){
@@ -43,7 +43,7 @@ final class ConversationFlow {
   }
   if(returning()){
    if(answers.isEmpty())throw new JSONException("directed answers missing");
-   DeliveryEngine.Job j=direct(a,answers.get(0),owner,"return");
+   DeliveryEngine.Job j=direct(a,answers.get(0),owner,"return");if(j==null)return null;
    for(int i=1;i<answers.size();i++){String k=answers.get(i);JSONObject e=ArenaHistory.find(a,k);if(e==null)throw new JSONException("reply missing");DeliveryEngine.ensure(e,owner);if(!DeliveryEngine.pending(e,owner))throw new JSONException("reply not queued");j.keys.add(k);}
    return j;
   }
