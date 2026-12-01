@@ -691,7 +691,7 @@ public final class BrowserActivity extends Activity {
   JSONObject o=findRoom(roomId);if(o==null){tell("登録済みARENAを選択してください");return;}
   new AlertDialog.Builder(this).setTitle(o.optString("name")).setItems(new String[]{"名前変更","登録・ローカル履歴を削除"},(d,i)->{
    if(i==0)nameDialog("名前変更",o.optString("name"),name->{try{o.put("name",name);saveCatalog();refreshArena();}catch(JSONException e){tell("変更失敗");}});
-   else new AlertDialog.Builder(this).setMessage("AIサービス側のスレッドは削除しません。").setNegativeButton("取消",null).setPositiveButton("削除",(x,y)->{for(int j=0;j<catalog.length();j++)if(catalog.optJSONObject(j)==o){catalog.remove(j);break;}getSharedPreferences("live_arena",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().remove(o.optString("key")).apply();roomId="";saveCatalog();arenaRenderedKey="";renderArena(true);refreshArena();}).show();
+   else new AlertDialog.Builder(this).setMessage("AIサービス側のスレッドは削除しません。").setNegativeButton("取消",null).setPositiveButton("削除",(x,y)->{for(int j=0;j<catalog.length();j++)if(catalog.optJSONObject(j)==o){catalog.remove(j);break;}getSharedPreferences("live_arena",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("owned_draft_v1",MODE_PRIVATE).edit().remove(o.optString("key")).apply();roomId="";saveCatalog();arenaRenderedKey="";renderArena(true);refreshArena();}).show();
   }).show();
  }
  private void switchRoom(JSONObject o){
