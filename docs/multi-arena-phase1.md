@@ -13,4 +13,4 @@ callbacks against the captured runtime, separate UI selection from execution,
 use an app-level foreground owner with per-run stop and global STOP, and test
 two rooms for routing, recovery, timeouts and renderer/memory failures. Do not
 enable unattended startup before supported integration and lifecycle validation.
-CI runs unsigned builds on this development branch; signing stays on main.
+The explicitly approved preview build is signed with the existing release-compatible key and published as a CI artifact; main remains unchanged.

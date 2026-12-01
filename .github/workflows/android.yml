@@ -180,7 +180,6 @@ jobs:
             node --check "$RUNNER_TEMP/dom-test/inspect-$mode.js"
           done
       - name: Prepare permanent signing key
-        if: github.ref == 'refs/heads/main'
         id: signing
         env:
           SIGN_BUNDLE: ${{ secrets.COLOSSEUM_SIGNING_BUNDLE }}
