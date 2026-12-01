@@ -1,0 +1,8 @@
+# v0.39.3 background recovery trial
+
+- Existing two Activity slots, routing, receipt binding and send logic preserved.
+- Active foreground service holds a renewable, non-reference-counted partial CPU wake lock (120 s lease, renewal 60 s; release on last owner, STOP, task removal and destroy). This can increase battery use; does not force display on or override WebView/OS visibility policy. Default renderer priority is logged, not altered.
+- GPT raw/visible latest turn, user receipt marker, body counts/lengths, state; Muse existing probe; 1-second page timer probe (observed at next poll, not a network probe); lifecycle power/renderer logs. No response text added to diagnostics.
+- For GPT/Muse only, an unchanged raw user tail with exactly the bound receipt, no assistant body, generating status and some hidden time for 120 s triggers at most one reload of the same thread per delivery, only for plain text and a saved checkpoint. No clicks or resubmission. A reload may interrupt legitimate slow generation; this is a trial heuristic, not a server completion check. On restore, require original receipt or existing Muse exact replacement proof before re-entering read-only wait. Redirects, missing receipts, 30 s reload timeout or second unchanged background stall stop safely. Other AI readers unchanged.
+- No synthetic visibility/focus events, anti-throttling hooks, battery exemption, networking changes or automatic retry of uncertain sends.
+- Device acceptance: one arena, leave home screen 5 min, use other app 5 min, screen off 30 min; then two arenas. Verify progression, duplicate-free receipts, BG logs, STOP and wake-lock release. Export both TXT logs. Real device behavior and actual causal mechanism remain unverified.

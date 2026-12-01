@@ -2,6 +2,7 @@ package com.colosseum.arena;
 public final class RelayScriptsTest{
  public static void main(String[] args){
   int tab=Integer.parseInt(args[0]);boolean write=Boolean.parseBoolean(args[1]);boolean flag=Boolean.parseBoolean(args[2]);
+  if(args.length>3&&args[3].equals("background-probe")){System.out.println(RelayScripts.autoReadWithBackgroundProbe(tab));return;}
   if(args.length>3&&args[3].equals("muse-probe")){System.out.println(RelayScripts.autoReadWithMuseProbe());return;}
   String body=args.length>4?"段落"+"長文の検証。".repeat(75)+"\n\n"+"次の段落。".repeat(75):"line 1\nline 2";
   if(args.length>3&&args[3].equals("gpt-direct-replace")){System.out.println(RelayScripts.replaceAndSendGpt(body));return;}

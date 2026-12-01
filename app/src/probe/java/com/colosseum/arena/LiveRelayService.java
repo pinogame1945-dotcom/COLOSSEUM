@@ -18,6 +18,17 @@ public final class LiveRelayService extends Service {
  private static final String CHANNEL="colosseum_live_test";
  private static final int ID=811;
  private boolean foreground=false;
+ private PowerManager.WakeLock cpuLock;
+ private final Handler wakeHandler=new Handler(Looper.getMainLooper());
+ private final Runnable renewWake=new Runnable(){@Override public void run(){
+  if(!foreground||owners.isEmpty()||boundEpoch!=epoch){releaseWake();return;}
+  try{
+   if(cpuLock==null){PowerManager p=getSystemService(PowerManager.class);if(p==null)return;cpuLock=p.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"COLOSSEUM:ActiveRelay");cpuLock.setReferenceCounted(false);}
+   cpuLock.acquire(120000L);wakeHandler.postDelayed(this,60000L);
+  }catch(RuntimeException e){android.util.Log.w("COLOSSEUM","CPU wake lock unavailable");releaseWake();}
+ }};
+ private void ensureWake(){wakeHandler.removeCallbacks(renewWake);renewWake.run();}
+ private void releaseWake(){wakeHandler.removeCallbacks(renewWake);if(cpuLock!=null&&cpuLock.isHeld())cpuLock.release();}
  static void launch(BrowserActivity a){
   if(owners.containsKey(a))throw new IllegalStateException("ARENA already registered");
   if(owners.isEmpty())epoch=++sequence;
@@ -45,7 +56,8 @@ public final class LiveRelayService extends Service {
   try{
    getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"COLOSSEUM ARENA",NotificationManager.IMPORTANCE_LOW));
    boundEpoch=epoch;startForeground(ID,notification());foreground=true;
-   if(owners.isEmpty()){stopSelf(id);return START_NOT_STICKY;}
+   if(owners.isEmpty()){releaseWake();stopSelf(id);return START_NOT_STICKY;}
+   ensureWake();
    BrowserActivity target=null;Run matched=null;
    for(java.util.Map.Entry<BrowserActivity,Run> e:owners.entrySet())if(e.getValue().ticket==ticket){target=e.getKey();matched=e.getValue();break;}
    if(target!=null&&!matched.ready){matched.ready=true;target.liveServiceReady();}
@@ -62,13 +74,13 @@ public final class LiveRelayService extends Service {
   return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("COLOSSEUM / "+owners.size()+" ARENA").setContentText("稼働 "+owners.size()+" ARENA").setStyle(new Notification.BigTextStyle().bigText(detail.toString())).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null,"STOP ALL",stop).build()).build();
  }
  private void publish(){getSystemService(NotificationManager.class).notify(ID,notification());}
- private void refreshOrStop(){if(owners.isEmpty()){stopSelf();return;}if(foreground&&boundEpoch==epoch)publish();}
+ private void refreshOrStop(){if(owners.isEmpty()){releaseWake();stopSelf();return;}if(foreground&&boundEpoch==epoch)publish();}
  private void notifyStopped(){
   if(boundEpoch!=epoch)return;
   ArrayList<BrowserActivity> snapshot=new ArrayList<>(owners.keySet());owners.clear();epoch=++sequence;
   for(BrowserActivity a:snapshot)a.liveServiceStopped();
  }
- private void halt(){notifyStopped();stopSelf();}
+ private void halt(){releaseWake();notifyStopped();stopSelf();}
  @Override public void onTaskRemoved(Intent rootIntent){halt();super.onTaskRemoved(rootIntent);}
- @Override public void onDestroy(){if(instance==this){instance=null;foreground=false;stopForeground(STOP_FOREGROUND_REMOVE);notifyStopped();}super.onDestroy();}
+ @Override public void onDestroy(){releaseWake();if(instance==this){instance=null;foreground=false;stopForeground(STOP_FOREGROUND_REMOVE);notifyStopped();}super.onDestroy();}
 }

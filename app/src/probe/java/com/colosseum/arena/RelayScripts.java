@@ -246,6 +246,43 @@ final class RelayScripts {
  static String autoReadWithMuseProbe(){
   return "(()=>{const result="+autoRead(1)+";try{result.museDiag="+museBackgroundProbe()+";}catch(e){result.museDiag={status:'probe_error'};}return result;})()";
  }
+ /** Read-only GPT diagnostic; raw and visible tail are compared independently. */
+ static String gptBackgroundProbe(){
+  return prelude(0)+"""
+   const raw=(root,s)=>Array.from(root.querySelectorAll(s));
+   const summarize=query=>{
+    const turns=query(document,'[data-virtualized-turn]'),last=turns[turns.length-1];
+    const d={turns:turns.length,userId:'',bodies:0,chars:0,renderedChars:0,lastRole:'unknown',turnState:'unknown'};
+    if(!last)return d;
+    const marker=last.querySelector('[data-turn-key]');
+    d.userId=String(last.getAttribute('data-turn-key')||marker?.getAttribute('data-turn-key')||'').slice(0,160);
+    const roots=query(last,'[data-response-body]');
+    const fallback=roots.length?roots:query(last,'[data-message-author-role="assistant"]');
+    const bodies=fallback.filter(e=>!fallback.some(other=>other!==e&&other.contains?.(e)));
+    d.bodies=bodies.length;d.chars=norm(bodies.map(e=>e.textContent||'').join('\\n')).length;
+    d.renderedChars=norm(bodies.map(e=>e.innerText||'').join('\\n')).length;
+    const users=query(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]'));
+    d.lastRole=bodies.length?'assistant':users.length===1?'user':'unknown';
+    d.turnState=last.querySelector('[data-talvt-turn-state]')?.getAttribute('data-talvt-turn-state')||'unknown';
+    return d;
+   };
+   return {status:'ok',visibility:document.visibilityState||'unknown',ready:document.readyState||'unknown',composerBusy:busy(),scope:!!scope,raw:summarize(raw),visible:summarize(list)};
+  """+"})()";
+ }
+ static String autoReadWithBackgroundProbe(int tab){
+  if(tab!=0&&tab!=1)return autoRead(tab);
+  return "(()=>{const result="+(tab==1?autoReadWithMuseProbe():autoRead(0))+";try{"+
+   (tab==0?"result.gptDiag="+gptBackgroundProbe()+";":"")+
+   """
+   const now=performance.now(),key='__colosseumTimingProbe_v1';
+   let p=window[key];
+   if(!p){p={started:now,done:false,lag:-1};window[key]=p;
+    setTimeout(()=>{p.done=true;p.lag=Math.max(0,Math.round(performance.now()-p.started-1000));},1000);
+   }
+   result.timerDiag={pending:!p.done,ageMs:Math.round(now-p.started),lagMs:p.lag};
+   if(p.done)delete window[key];
+   """+"}catch(e){}return result;})()";
+ }
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
   return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+(tab==0?"""
    if(!scope){

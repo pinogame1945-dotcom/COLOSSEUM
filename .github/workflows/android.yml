@@ -175,6 +175,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/generation-watch"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/generation-watch" app/src/probe/java/com/colosseum/arena/GenerationWatch.java tests/GenerationWatchTest.java
           java -cp "$RUNNER_TEMP/generation-watch" com.colosseum.arena.GenerationWatchTest
+      - name: Test background stall recovery policy (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/background-watch"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/background-watch" app/src/probe/java/com/colosseum/arena/BackgroundStallWatch.java tests/BackgroundStallWatchTest.java
+          java -cp "$RUNNER_TEMP/background-watch" com.colosseum.arena.BackgroundStallWatchTest
+          for tab in 0 1; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest "$tab" false false background-probe > "$RUNNER_TEMP/relay-js/background-$tab.js"
+            node --check "$RUNNER_TEMP/relay-js/background-$tab.js"
+          done
       - name: Check DOM inspector JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/dom-test"

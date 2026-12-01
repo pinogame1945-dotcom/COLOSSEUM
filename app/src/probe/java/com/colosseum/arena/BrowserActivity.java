@@ -211,8 +211,8 @@ public class BrowserActivity extends Activity {
   });
   w.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){if(https(req.getUrl().toString()))return false;if(req.isForMainFrame())note(tab,v,"HTTPS以外の遷移を停止");return true;}
-   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){artifactCapture.pageChanged(v);flight.record("PAGE START "+NAMES[tab]);if(tab==4)flight.navigation(v);if(tab<2&&attachments.selected()&&top(tab,v)){if(directImageRun!=null)directImageRun.fail("ページ遷移");else{attachments.clear();resetAttachmentSequence();refreshArena();tell("会話の再読込により添付試験を停止");}}if(live!=null&&live.pages[tab]==v)stopLive("ページ遷移");note(tab,v,"読込中");}
-   @Override public void onPageFinished(WebView v,String url){flight.record("PAGE FINISH "+NAMES[tab]);rememberThread(tab,v,url);if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");checkRoomLoaded();CookieManager.getInstance().flush();}
+   @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){artifactCapture.pageChanged(v);flight.record("PAGE START "+NAMES[tab]);if(tab==4)flight.navigation(v);if(tab<2&&attachments.selected()&&top(tab,v)){if(directImageRun!=null)directImageRun.fail("ページ遷移");else{attachments.clear();resetAttachmentSequence();refreshArena();tell("会話の再読込により添付試験を停止");}}if(live!=null&&live.pages[tab]==v&&!live.acceptRecoveryNavigation(tab,v,url))stopLive("ページ遷移");note(tab,v,"読込中");}
+   @Override public void onPageFinished(WebView v,String url){flight.record("PAGE FINISH "+NAMES[tab]);rememberThread(tab,v,url);if(!states[tab].startsWith("エラー")&&!states[tab].startsWith("TLS"))note(tab,v,"表示完了（手動判定）");checkRoomLoaded();CookieManager.getInstance().flush();if(live!=null)live.recoveryPageFinished(tab,v,url);}
    @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){rememberThread(tab,v,url);}
    @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())note(tab,v,"エラー "+e.getErrorCode());}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse res){if(req.isForMainFrame()){int code=res.getStatusCode();note(tab,v,"エラー HTTP "+code);if(top(tab,v)&&live!=null&&Participants.has(live.mask,tab)&&(code==429||code==503))stopLive(NAMES[tab]+" HTTP "+code+"：サービス側の制限・利用不能。自動再送なし");}}
@@ -1387,6 +1387,8 @@ public class BrowserActivity extends Activity {
   int sent=0,who,dispatchTo=-1,initialScan=0;String body="",stableId="",stableText="",stableUser="",phase="initial";int stable=0,mismatch=0;
   boolean restoredRun=false;
   GenerationWatch replyWatch;boolean started=false;
+  BackgroundStallWatch backgroundWatch=new BackgroundStallWatch();
+  boolean recoveryLoading=false,recoveryStarted=false,recoveryFinished=false;long recoveryDeadline=0;
   LiveRelay(WebView[] p,String[] u,int f,String k,int max,int m){pages=p;urls=u;first=f;who=f;pair=k;limit=max;mask=m;flow=new ConversationFlow(m,f);}
   boolean addNormal(String text){try{pendingHumans.put(new JSONObject().put("id","you:"+java.util.UUID.randomUUID()).put("author","YOU").put("body",text).put("mode","発言").put("time",System.currentTimeMillis()).put("contextOnly",true).put("targets",0).put("posted",0));return true;}catch(JSONException e){return false;}}
   boolean reserveNormal(String text){return addNormal(text)&&persist();}
@@ -1531,15 +1533,75 @@ public class BrowserActivity extends Activity {
     boolean receipt=raw!=null&&!confirmedPost.isEmpty()&&confirmedPost.equals(raw.optString("userId"));
     logRelay("MUSE DIAG / foreground="+activityForeground+" / arenaOpen="+arenaOpen+" / viewWindow="+pages[1].getWindowVisibility()+" / viewShown="+pages[1].isShown()+" / status="+r.optString("status")+" / initial="+initial+" / freshRaw="+fresh+" / receiptRaw="+receipt+" / stableBefore="+stable+" / expectedPost="+confirmedPost+" / "+d.toString());
    }
-   void waitReply(boolean initial){
+   boolean acceptRecoveryNavigation(int tab,WebView v,String url){
+   if(!recoveryLoading||recoveryStarted||tab!=who||v!=pages[who]||!urls[who].equals(url))return false;
+   recoveryStarted=true;logRelay("BG RECOVERY PAGE START "+NAMES[who]);return true;
+  }
+  void recoveryPageFinished(int tab,WebView v,String url){
+   if(!recoveryLoading||!recoveryStarted||recoveryFinished||tab!=who||v!=pages[who]||!urls[who].equals(url))return;
+   recoveryFinished=true;handler.postDelayed(()->pollRecovery(),1000);
+  }
+  void pollRecovery(){
+   if(!active()||!recoveryLoading)return;
+   if(!valid())return;
+   if(android.os.SystemClock.elapsedRealtime()>=recoveryDeadline){stopLive("BG 復旧確認タイムアウト・自動再送なし");return;}
+   eval(who,RelayScripts.restoreProbe(who),r->{
+    if(!recoveryLoading)return;
+    if(!"restored".equals(r.optString("status"))){handler.postDelayed(()->pollRecovery(),1000);return;}
+    // A reload may cancel a generation. Never send again: reconcile the original receipt only.
+    eval(who,RelayScripts.posted(who),p->{
+     if(!recoveryLoading)return;
+     String marker=p.optString("marker");
+     if(!"posted".equals(p.optString("status"))||!confirmedPost.equals(marker)){
+      // Muse can replace a provisional ID. Its existing candidate/adjacency/body proof is the only exception.
+      if(who!=1){stopLive("BG 復旧後の投稿ID不一致・自動再送なし");return;}
+      eval(who,RelayScripts.autoReadWithBackgroundProbe(who),a->{
+       if(!candidate(a)||!museReplacement(a,a.optString("userId"))){stopLive("BG 復旧後のMuse投稿未確認・自動再送なし");return;}
+       finishRecovery();
+      });return;
+     }
+     finishRecovery();
+    });
+   });
+  }
+  void finishRecovery(){
+   recoveryLoading=false;backgroundWatch.afterReload();replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());
+   logRelay("BG RECOVERY READ ONLY "+NAMES[who]+" / original receipt retained / no resend");
+   waitReply(false);
+  }
+  boolean handleBackgroundStall(JSONObject r,boolean initial,long now){
+   if(who!=0&&who!=1)return false;
+   JSONObject d=r.optJSONObject(who==0?"gptDiag":"museDiag"),raw=d==null?null:d.optJSONObject("raw"),timer=r.optJSONObject("timerDiag");
+   if(who==0&&d!=null)logRelay("GPT DIAG / foreground="+activityForeground+" / viewWindow="+pages[who].getWindowVisibility()+" / status="+r.optString("status")+" / "+d);
+   if(timer!=null&&!activityForeground)logRelay("BG TIMER "+NAMES[who]+" / "+timer);
+   boolean eligible=!initial&&"wait".equals(phase)&&receiptDone&&!confirmedPost.isEmpty()&&imagePending==0&&attachmentName.isEmpty()&&!directAttachment&&
+    d!=null&&raw!=null&&"ok".equals(d.optString("status"))&&"complete".equals(d.optString("ready"))&&
+    "user".equals(raw.optString("lastRole"))&&raw.optInt("bodies",-1)==0&&raw.optInt("chars",-1)==0&&confirmedPost.equals(raw.optString("userId"))&&
+    GenerationWatch.generationState(r.optString("status"));
+   boolean hidden=!activityForeground||pages[who].getWindowVisibility()!=View.VISIBLE||d!=null&&"hidden".equals(d.optString("visibility"));
+   BackgroundStallWatch.Action action=backgroundWatch.observe(now,eligible,hidden);
+   if(action==BackgroundStallWatch.Action.WAIT)return false;
+   if(action==BackgroundStallWatch.Action.STOP){stopLive("BG 復旧後も回答なし・自動再送なし");return true;}
+   // Same HTTPS thread, one refresh per delivery, no edits, clicks, or new submission.
+   if(!valid()||!persist())return true;
+   recoveryLoading=true;recoveryStarted=false;recoveryFinished=false;stable=0;stableId="";stableText="";stableUser="";
+   recoveryDeadline=now+30000;
+   logRelay("BG RECOVERY RELOAD "+NAMES[who]+" / unchanged >=120s / original receipt retained / no resend");
+   update(NAMES[who]+" 停滞復旧・同一会話の再読込（再送なし）");
+   final long deadline=recoveryDeadline;handler.postDelayed(()->{if(active()&&recoveryLoading&&recoveryDeadline==deadline)stopLive("BG 復旧確認タイムアウト・自動再送なし");},30000);
+   try{pages[who].reload();}catch(RuntimeException e){stopLive("BG 再読込失敗・自動再送なし");}
+   return true;
+  }
+  void waitReply(boolean initial){
    if(!valid()||initial&&prioritizeHuman())return;
    if(replyWatch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("回答タイムアウト（状態未確認） "+NAMES[who]);return;}
-   eval(who,who==1?RelayScripts.autoReadWithMuseProbe():RelayScripts.autoRead(who),r->{
+   eval(who,RelayScripts.autoReadWithBackgroundProbe(who),r->{
     if(initial&&prioritizeHuman())return;
     if(who==1)logMuseProbe(r,initial);
     String id=r.optString("id"),text=r.optString("text"),state=r.optString("status");
      long now=android.os.SystemClock.elapsedRealtime();
      replyWatch.observe(now,state);
+     if(handleBackgroundStall(r,initial,now))return;
      boolean reportState=replyWatch.report(now,state);
      if(GenerationWatch.generationState(state)&&reportState)update(NAMES[who]+" 回答生成待ち");
      boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
@@ -1832,7 +1894,7 @@ public class BrowserActivity extends Activity {
    logRelay("AUTO DELIVERY WAIT "+requestTrace(to));
    if((imagePending&(1<<to))!=0){imagePending&=~(1<<to);logRelay("AUTO attachment send clicked "+NAMES[to]);}
    if("human".equals(dispatchKind)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
-   dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";phase="wait";replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());
+   dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";phase="wait";backgroundWatch=new BackgroundStallWatch();replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());
    if(!persist())return;
    update(NAMES[to]+" 回答生成待ち（投稿確認中）");later(()->checkPostedThenReply(),500);
   }
@@ -2051,8 +2113,12 @@ public class BrowserActivity extends Activity {
   if(request==715&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new java.io.IOException();out.write(exportText.getBytes(java.nio.charset.StandardCharsets.UTF_8));tell("履歴を保存しました");}catch(Exception e){tell("履歴出力失敗");}exportText="";return;}
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
- @Override protected void onResume(){super.onResume();if(!initialized)return;activityForeground=true;foregroundSlot=this;if(live!=null)logRelay("MUSE DIAG LIFECYCLE / RESUME");handleRequestedRoom();rememberSelectedRoom();if(arenaOpen){checkRoomLoaded();refreshArena();}else if(attachmentSequence==selected&&attachments.valid()&&attachments.handed(selected)&&attachments.image()&&!attachments.chooserPending()){final int tab=selected;final WebView w=current();final String url=w.getUrl();final int ticket=++attachmentTicket;tapHandler.postDelayed(()->pollImagePreview(tab,w,url,ticket,0,0),500);}}
- @Override protected void onPause(){if(!initialized){super.onPause();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("画面離脱");if(directImageRun!=null)directImageRun.fail("画面離脱");activityForeground=false;if(live!=null)logRelay("MUSE DIAG LIFECYCLE / PAUSE");super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
+ private void logBackgroundEnvironment(String event){
+  android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+  for(int ai:Participants.tabs(live.mask)){WebView v=live.pages[ai];logRelay("BG ENV "+event+" "+NAMES[ai]+" / interactive="+(pm!=null&&pm.isInteractive())+" / idle="+(pm!=null&&pm.isDeviceIdleMode())+" / powerSave="+(pm!=null&&pm.isPowerSaveMode())+" / rendererPriority="+v.getRendererRequestedPriority()+" / waived="+v.getRendererPriorityWaivedWhenNotVisible()+" / attached="+v.isAttachedToWindow()+" / viewWindow="+v.getWindowVisibility());}
+ }
+ @Override protected void onResume(){super.onResume();if(!initialized)return;activityForeground=true;foregroundSlot=this;if(live!=null){logRelay("MUSE DIAG LIFECYCLE / RESUME");logBackgroundEnvironment("RESUME");}handleRequestedRoom();rememberSelectedRoom();if(arenaOpen){checkRoomLoaded();refreshArena();}else if(attachmentSequence==selected&&attachments.valid()&&attachments.handed(selected)&&attachments.image()&&!attachments.chooserPending()){final int tab=selected;final WebView w=current();final String url=w.getUrl();final int ticket=++attachmentTicket;tapHandler.postDelayed(()->pollImagePreview(tab,w,url,ticket,0,0),500);}}
+ @Override protected void onPause(){if(!initialized){super.onPause();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("画面離脱");if(directImageRun!=null)directImageRun.fail("画面離脱");activityForeground=false;if(live!=null){logRelay("MUSE DIAG LIFECYCLE / PAUSE");logBackgroundEnvironment("PAUSE");}super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
  @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(initialized){out.putString("arena_room_id",roomId);out.putString("pending_log_export",pendingLogExport);}}
  @Override protected void onDestroy(){if(!initialized){super.onDestroy();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("Activity終了");resetAttachmentSequence();attachments.clear();activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);if(flight!=null)flight.close();if(slots[slot()]==this)slots[slot()]=null;updatePeer();super.onDestroy();}
 }
