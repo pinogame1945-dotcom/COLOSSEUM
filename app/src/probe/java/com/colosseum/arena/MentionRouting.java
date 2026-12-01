@@ -36,7 +36,7 @@ final class MentionRouting {
  static String rules(int mask){
   StringBuilder names=new StringBuilder();for(int i:Participants.tabs(mask)){if(names.length()>0)names.append(" / ");names.append("@").append(name(i));}
   return "【COLOSSEUM 共通通信規約】\n参加者: YOU（人間） / "+names+"\n"
-   +"次に発言してほしいAIがいる場合のみ、回答末尾の独立した1行にメンションを書いてください。複数は空白区切り、@ALL は自分以外の全参加AI。メンションなしは通常順。本文中の言及は宛先指定になりません。\n"
+   +"次の発言先または停止条件を指定する場合は、回答末尾の独立した1行にメンションを書いてください。複数は空白区切り、@ALL は自分以外の全参加AI。メンションなしは通常順。本文中の言及は宛先指定になりません。\n"
    +"人間の判断・回答が必要なら末尾に @YOU と書くと自動中継が停止し、YOUの発言待ちになります。@YOU @Claude のように併記した場合は指定AIの回答を得てから停止します。\n"
    +"議論・作業が完了し、追加回答が不要なら結論を述べた後、末尾に @STOP と書いてください。アプリが自動中継を終了します。@STOP は他のメンションより優先されます。@ALL は人間を含みません。\n"
    +"未共有履歴は文脈として届きます。今回の発言要求だけに応答し、他AIの役を演じず、YOUの指示を優先してください。不要な反復を避け、成果物共有には共通Dropboxを使用できます。\n\n";
