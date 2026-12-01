@@ -1,0 +1,36 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const src=fs.readFileSync(process.argv[2],'utf8'),mode=process.argv[3];
+const thread='/chat/12345678-1234-1234-1234-123456789abc';
+function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,missingID=false,multipleButtons=false,disabled=false,latestUser=false,wrongHost=false}={}){
+ let clicked=0;
+ function el(attrs={},text='',selectors={}){
+  return {isConnected:true,disabled:false,readOnly:false,innerText:text,childNodes:[],getAttribute:k=>Object.hasOwn(attrs,k)?attrs[k]:null,hasAttribute:k=>Object.hasOwn(attrs,k),getClientRects:()=>[{}],querySelectorAll:s=>selectors[s]||[],closest:()=>null,contains:()=>false,focus:()=>{},click:()=>{clicked++}};
+ }
+ const button=el({'data-testid':'chat-input-send'});button.disabled=disabled;
+ const composer=el({},'',{'[data-busy],[data-stop-arm]':busy?[el()]:[],'button[data-testid="chat-input-send"]':draft?(multipleButtons?[button,el()]:[button]):[]});
+ const editor=el({'data-testid':'chat-input',contenteditable:'true'},draft);editor.closest=s=>s==='[data-composer-card-holder]'?composer:null;
+ const user=el({'id':'user-stable-1'},'prompt');
+ const response=el(missingID?{}:{id:'assistant-stable-1','data-is-streaming':'false'},'',{'[data-perf-reply-text]':body?[el({},'reply')]:[],'[data-testid="message-actions"]':footer?[el()]:[]});
+ const old=el({},'',{'[data-testid="user-message"]':[el({id:'old-user'},'old prompt')]});
+ const oldA=el({},'',{'[data-testid="assistant-message"]':[el({id:'old-assistant'},'old reply')]});
+ const userRow=el(latestUser&&tail?{'data-last-message':''}:{},'',{'[data-testid="user-message"]':[user]});
+ const replyRow=el(tail?{'data-last-message':''}:{},'',{'[data-testid="assistant-message"]':[response]});
+ const rows=home?[]:latestUser?[old,oldA,userRow]:[old,oldA,userRow,replyRow];
+ const log=el({},'',{'[data-testid="transcript-row"]':rows,'[data-testid="assistant-message"][data-busy],[data-testid="assistant-message"][data-is-streaming="true"]':busy?[response]:[]});
+ const doc=el({},'',{'[data-testid="chat-input"][contenteditable="true"]':[editor],'[data-testid="transcript-list"]':home?[]:[log],'[data-testid="transcript-row"],[data-testid="user-message"],[data-testid="assistant-message"]':rows});
+ doc.readyState='complete';
+ doc.createRange=()=>({selectNodeContents:()=>{},collapse:()=>{}});
+ doc.execCommand=(cmd,unused,v)=>{assert.equal(cmd,'insertText');editor.innerText=v;return true;};
+ const result=vm.runInNewContext(src,{location:{protocol:'https:',hostname:wrongHost?'example.com':'claude.ai',port:'',pathname:home?'/new':thread,search:'',hash:''},document:doc,getComputedStyle:()=>({visibility:'visible',flexDirection:'column'}),window:{getSelection:()=>({removeAllRanges:()=>{},addRange:()=>{}})}});
+ return {result,clicked};
+}
+const status=(o)=>test(o).result.status;
+if(mode==='blank'){assert.equal(status({home:true}),'blank');assert.equal(test({home:true,draft:'manual'}).result.reason,'draft_exists');assert.equal(status(),'not_blank');}
+if(mode==='restore'){assert.equal(status(),'restored');assert.equal(status({tail:false}),'turn_missing');}
+if(mode==='posted'){assert.equal(test().result.marker,'user-stable-1');assert.equal(test({latestUser:true}).result.user,'prompt');assert.equal(status({tail:false}),'unknown');}
+if(mode==='destination'){assert.equal(test({body:false,footer:false}).result.marker,'user-stable-1');assert.equal(status({busy:true}),'generating');assert.equal(status({tail:false}),'turn_missing');}
+if(mode==='auto'){const r=test().result;assert.equal(r.status,'ok');assert.equal(r.id,'assistant-stable-1');assert.equal(r.userId,'user-stable-1');assert.equal(r.text,'reply');assert.equal(status({busy:true}),'generating');assert.equal(status({tail:false}),'turn_missing');assert.equal(status({latestUser:true}),'no_reply');assert.equal(status({body:false}),'response_missing');assert.equal(status({footer:false}),'response_missing');assert.equal(status({missingID:true}),'response_ambiguous');}
+if(mode==='write'){assert.equal(status({home:true}),'filled');assert.equal(status({draft:'manual'}),'draft_exists');assert.equal(status({draft:'line 1\nline 2'}),'filled');assert.equal(status({busy:true}),'generating');assert.equal(test().clicked,0);}
+if(mode==='prepared'||mode==='click'){const draft='line 1\nline 2';const r=test({draft});assert.equal(r.result.status,mode==='click'?'sent_click':'send_ready');assert.equal(r.clicked,mode==='click'?1:0);assert.equal(status({draft:'wrong'}),'draft_changed');assert.equal(status({draft,disabled:true}),'send_wait');assert.equal(status({draft,multipleButtons:true}),'send_ambiguous');assert.equal(status({draft,busy:true}),'generating');}
+assert.equal(status({wrongHost:true}),'origin');
+console.log('PASS Claude '+mode);
