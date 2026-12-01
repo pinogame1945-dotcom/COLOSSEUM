@@ -1329,8 +1329,8 @@ public final class BrowserActivity extends Activity {
      mismatch=0;
      if(id.equals(stableId)&&text.equals(stableText))stable++;else{stableId=id;stableText=text;stable=1;}
      if(stable>=3){
-      lastId[who]=id;lastUserId[who]=r.optString("userId");seen.add(who+":"+id);logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
       if(!initial){confirmReceipt();if(!active())return;}
+      lastId[who]=id;lastUserId[who]=r.optString("userId");seen.add(who+":"+id);logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
       latestKey=who+":"+id;appendHistory(pair,displayName(who),text,"回答確認",latestKey);
       latest=text;
       JSONArray ledger=history(pair);JSONObject event=ArenaHistory.find(ledger,latestKey);
@@ -1369,7 +1369,7 @@ public final class BrowserActivity extends Activity {
    JSONArray a=history(pair);JSONObject event=ArenaHistory.find(a,request);
    if(event==null){stopLive("発言履歴なし");return false;}
    if((event.optInt("posted")&(1<<to))!=0){stopLive("この回答は中継済み・自動再送なし");return false;}
-   if(event.optBoolean("stopped")&&(event.optInt("targets")&(1<<to))!=0){stopLive("以前の中継結果未確認・自動再送なし");return false;}
+   if(!"YOU".equals(dispatchAuthor)&&event.optBoolean("stopped")&&(event.optInt("targets")&(1<<to))!=0){stopLive("以前の中継結果未確認・自動再送なし");return false;}
    teachRules=(getSharedPreferences("mention_rules_v1",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
    MentionRouting.Delivery d=MentionRouting.delivery(a,request,to,teachRules,mask);
    if(d.body.length()>16000){stopLive("未共有履歴を含む送信文が16000文字を超過・省略なし");return false;}
