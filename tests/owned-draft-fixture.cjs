@@ -17,6 +17,6 @@ let x=setup();assert.equal(x.run('write'),'filled');assert.equal(x.run('check'),
 x=setup();x.type(expected);assert.equal(x.run('clear'),'draft_unowned');assert.equal(x.value(),expected);assert.equal(x.edits(),0);
 x=setup();x.run('write');x.edit();assert.equal(x.run('clear'),'draft_unowned');assert.equal(x.run('click'),'draft_changed');assert.equal(x.clicks(),0);
 x=setup();x.run('write');x.replace();assert.equal(x.run('clear'),'draft_unowned');
-x=setup();x.run('write');x.attach();assert.equal(x.run('clear'),'draft_unowned');
+x=setup();x.run('write');x.attach();assert.equal(x.run('clear'),'draft_unowned');assert.equal(x.run('click'),'draft_changed');assert.equal(x.clicks(),0);
 x=setup();x.run('write');assert.equal(x.run('click'),'sent_click');assert.equal(x.clicks(),1);
 console.log('PASS owned draft recovery, human edit protection, attachment and editor replacement');
