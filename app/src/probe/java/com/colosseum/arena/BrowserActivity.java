@@ -1195,7 +1195,6 @@ public final class BrowserActivity extends Activity {
     live=new LiveRelay(pages,urls,useResume[0]?saved.optInt("first",from):from,pair,useResume[0]&&!finished?savedLimit:freshLimit,mask);
     if(useResume[0]){try{live.restore(saved,finished);}catch(Exception e){live=null;tell("再開記録を復元できません。新規開始を選択してください");return;}}
     int chosen=human==null?0:humanTargets(human,target,mask,imageRun);
-    if(human!=null&&useResume[0]&&live.flow.directed())chosen=0;
     if(human!=null&&chosen!=0&&!live.queue.offerTargets(human,chosen,live.remaining(),live.flow.next,mask)){live=null;tell("発言先または回数が不正");return;}
     if(!useResume[0]&&saved.optInt("engineVersion")==37){JSONArray old=saved.optJSONArray("pendingHumans");if(old!=null)live.pendingHumans=old;}
      if(!useResume[0]&&(hasSaved||human!=null)){
@@ -1302,15 +1301,23 @@ public final class BrowserActivity extends Activity {
   }
   void update(String msg){if(!active())return;autoStatus.setText("AUTO: "+msg+" / "+progress());logRelay("AUTO "+msg+" / "+progress());LiveRelayService.update(msg+" / "+progress());refreshArena();}
   void later(Runnable fn,long delay){handler.postDelayed(()->{if(valid())fn.run();},delay);}
+  boolean prioritizeHuman(){
+   if(!ConversationFlow.humanPriority(phase,queue.pending()))return false;
+   phase="boundary";atBoundary=true;
+   logRelay("AUTO YOU 直接配送優先 / "+NAMES[queue.next()]+" / 旧回答の再取得なし");
+   advance();return true;
+  }
   void begin(){if(started||!valid())return;started=true; // Per-phase timeout; round count still limits sends.
    if(restoredRun){
     if(imagePending!=0){stopLive("残存添付の自動復元は未対応・公式画面を確認");return;}
+    if(prioritizeHuman())return;
     if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";if(latest.isEmpty()){atBoundary=true;advance();return;}select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
-    if("dispatch".equals(phase)){dispatching=true;if(latest.isEmpty()){fill(dispatchTo);return;}select(who);later(()->resumeSource(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
+    if("dispatch".equals(phase)){dispatching=true;if(!ConversationFlow.needsSourceForDispatch(dispatchKind,latest)){fill(dispatchTo);return;}select(who);later(()->resumeSource(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
     if("click".equals(phase)){dispatching=true;recoverClick();return;}
     if("wait".equals(phase)){replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());select(who);checkPostedThenReply();return;}
    }
-   if(queue.pending()||pendingHumans.length()>0){phase="boundary";atBoundary=true;advance();return;}
+   if(prioritizeHuman())return;
+   if(pendingHumans.length()>0){phase="boundary";atBoundary=true;advance();return;}
    baseline(first);}
   void resumeSource(GenerationWatch watch){
    if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("再開元回答確認タイムアウト");return;}
@@ -1324,8 +1331,10 @@ public final class BrowserActivity extends Activity {
    });
   }
   void resumeBoundary(GenerationWatch watch){
+   if(!valid()||prioritizeHuman())return;
    if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("再開位置確認タイムアウト");return;}
    eval(who,RelayScripts.autoRead(who),r->{
+    if(prioritizeHuman())return;
     watch.observe(android.os.SystemClock.elapsedRealtime(),r.optString("status"));
     if(candidate(r)){
      if(!lastId[who].equals(r.optString("id"))||!latest.equals(r.optString("text"))){stopLive("停止中に回答が変化・新規開始で確認してください");return;}
@@ -1341,8 +1350,10 @@ public final class BrowserActivity extends Activity {
    later(()->readBaseline(tab,gate,watch),400);
   }
   void readBaseline(int tab,BaselineCheck gate,GenerationWatch watch){
+   if(!valid()||prioritizeHuman())return;
    if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("基準取得タイムアウト "+NAMES[tab]);return;}
    eval(tab,RelayScripts.autoRead(tab),r->{
+    if(prioritizeHuman())return;
     String state=r.optString("status");
     long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state);
     if(GenerationWatch.generationState(state)){
@@ -1378,16 +1389,17 @@ public final class BrowserActivity extends Activity {
     r.optString("musePriorUserId"),r.optBoolean("museAdjacent"),r.optBoolean("museUnique"),museIdPresent(r,confirmedPost));
   }
   void waitReply(boolean initial){
-   if(!valid())return;
+   if(!valid()||initial&&prioritizeHuman())return;
    if(replyWatch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("回答タイムアウト（状態未確認） "+NAMES[who]);return;}
    eval(who,RelayScripts.autoRead(who),r->{
+    if(initial&&prioritizeHuman())return;
     String id=r.optString("id"),text=r.optString("text"),state=r.optString("status");
      long now=android.os.SystemClock.elapsedRealtime();
      replyWatch.observe(now,state);
      boolean reportState=replyWatch.report(now,state);
      if(GenerationWatch.generationState(state)&&reportState)update(NAMES[who]+" 回答生成待ち");
      boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
-    if(who==1&&reportState&&!GenerationWatch.generationState(state))logRelay("AUTO Muse 回答状態 / status="+state+" / fresh="+fresh+" / turns="+r.optInt("turns",-1)+" / lastRole="+r.optString("lastRole","unknown")+" / reason="+r.optString("reason"));
+    if((who==1||who==5)&&reportState&&!GenerationWatch.generationState(state))logRelay("AUTO "+NAMES[who]+" 回答状態 / status="+state+" / fresh="+fresh+" / turns="+r.optInt("turns",-1)+" / lastRole="+r.optString("lastRole","unknown")+" / reason="+r.optString("reason")+(who==5?" / bodies="+r.optInt("bodyCount",-1)+" / footers="+r.optInt("footerCount",-1):""));
     if(candidate(r)&&fresh){
      // For subsequent turns verify the preceding user message identity.
       String userId=r.optString("userId");
@@ -1491,7 +1503,7 @@ public final class BrowserActivity extends Activity {
     stopLive("@STOP "+end.optString("author")+" 議論終了");return;
    }
    JSONObject ask=MentionRouting.pendingControl(controls,mask,MentionRouting.YOU);
-   if(ask!=null&&(!flow.collecting()||remaining()==0)){
+   if(ask!=null&&!queue.pending()&&(!flow.collecting()||remaining()==0)){
     phase="human_wait";humanWaitFrom=MentionRouting.author(ask.optString("author"));if(!persist())return;
     try{MentionRouting.consumeControl(ask);if(!saveHistory(pair,controls)){stopLive("@YOU 状態保存失敗");return;}}
     catch(JSONException e){stopLive("@YOU 状態保存失敗");return;}
@@ -1508,10 +1520,7 @@ public final class BrowserActivity extends Activity {
    DeliveryEngine.Job job;
    try{
     // Historical ledger entries are receipts, not a source of new speaking rights.
-    if(humanPending&&!flow.directed()){
-     JSONObject h=ArenaHistory.find(a,humanKey);if(h==null)throw new JSONException("予約IDなし");
-     job=ConversationFlow.direct(a,humanKey,queue.next(),"human");
-    }else job=flow.job(a,latestKey);
+    job=flow.nextJob(a,latestKey,humanKey,humanPending?queue.next():-1);
    }catch(JSONException e){stopLive("配送順序確認失敗・自動再送なし");return;}
    if(job==null){stopLive("配送要求終了・新規発言待ち");return;}
    int next=job.to;

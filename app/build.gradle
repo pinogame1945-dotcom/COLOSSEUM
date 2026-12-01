@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.colosseum.arena'
  compileSdk 35
- defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 55; versionName '0.37.5-gpt-direct-replace' }
+ defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 56; versionName '0.37.6-claude-human-priority' }
  if (System.getenv('COLOSSEUM_SIGN_STORE')) {
   signingConfigs {
    debug {

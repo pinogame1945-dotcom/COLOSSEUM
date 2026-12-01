@@ -35,6 +35,17 @@ final class ConversationFlow {
   e.put("routePlanned",true).put("route",requested).put("routeControl",control);
   if(requested!=0&&control!=MentionRouting.STOP){owner=who;targets=requested;source=key;}
  }
+ // Only pre-send boundaries may be interrupted by a queued YOU request.
+ // A submitted or possibly submitted request must still be reconciled first.
+ static boolean humanPriority(String phase,boolean pending){
+  return pending&&Set.of("initial","boundary","human_wait").contains(phase);
+ }
+ static boolean needsSourceForDispatch(String kind,String latest){
+  return !"human".equals(kind)&&!latest.isEmpty();
+ }
+ DeliveryEngine.Job nextJob(JSONArray a,String latest,String humanKey,int humanTo)throws JSONException{
+  return humanTo>=0?direct(a,humanKey,humanTo,"human"):job(a,latest);
+ }
  DeliveryEngine.Job job(JSONArray a,String latest)throws JSONException{
   if(collecting()){
    int t=owner;

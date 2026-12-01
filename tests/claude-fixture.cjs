@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync(process.argv[2],'utf8'),mode=process.argv[3];
 const thread='/chat/12345678-1234-1234-1234-123456789abc';
-function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,missingID=false,multipleButtons=false,disabled=false,latestUser=false,wrongHost=false,paragraphs=null,display='prompt',attachment=false}={}){
+function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,engine=false,mixed=false,nested=false,streaming=false,missingID=false,multipleButtons=false,disabled=false,latestUser=false,wrongHost=false,paragraphs=null,display='prompt',attachment=false}={}){
  let clicked=0;
  function el(attrs={},text='',selectors={}){
   return {isConnected:true,disabled:false,readOnly:false,innerText:text,childNodes:[],getAttribute:k=>Object.hasOwn(attrs,k)?attrs[k]:null,hasAttribute:k=>Object.hasOwn(attrs,k),getClientRects:()=>[{}],querySelectorAll:s=>selectors[s]||[],closest:()=>null,contains:()=>false,focus:()=>{},click:()=>{clicked++}};
@@ -11,7 +11,10 @@ function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,mi
  const editor=el({'data-testid':'chat-input',contenteditable:'true'},draft);editor.closest=s=>s==='[data-composer-card-holder]'?composer:null;
  const pp=(paragraphs||[]).map(({raw,rendered=raw,children=null})=>Object.assign(el({},rendered),{textContent:raw,nodeType:1,tagName:'P',childNodes:children||[{nodeType:3,nodeValue:raw}]}));
  const user=el({'id':'user-stable-1'},display,{'p.whitespace-pre-wrap.break-words':pp,'[data-testid="file-thumbnail"]':attachment?[el()]:[]});
- const response=el(missingID?{}:{id:'assistant-stable-1','data-is-streaming':'false'},'',{'[data-perf-reply-text]':body?[el({},'reply')]:[],'[data-testid="message-actions"]':footer?[el()]:[]});
+ const legacy=el({},'reply'),markdown=el({},'engine reply'),second=el({},'next block');
+ if(nested)legacy.contains=x=>x===markdown;
+ const roots=mixed?[legacy,markdown,second]:engine?[markdown,second]:body?[legacy]:[];
+ const response=el(missingID?{}:{id:'assistant-stable-1','data-is-streaming':streaming?'true':'false'},'',{'[data-perf-reply-text], [data-transcript-engine-root] .standard-markdown':roots,'[data-testid="message-actions"]':footer===2?[el(),el()]:footer?[el()]:[]});
  const old=el({},'',{'[data-testid="user-message"]':[el({id:'old-user'},'old prompt')]});
  const oldA=el({},'',{'[data-testid="assistant-message"]':[el({id:'old-assistant'},'old reply')]});
  const userRow=el(latestUser&&tail?{'data-last-message':''}:{},'',{'[data-testid="user-message"]':[user]});
@@ -30,7 +33,7 @@ if(mode==='blank'){assert.equal(status({home:true}),'blank');assert.equal(test({
 if(mode==='restore'){assert.equal(status(),'restored');assert.equal(status({tail:false}),'turn_missing');}
 if(mode==='posted'){assert.equal(test().result.marker,'user-stable-1');assert.equal(test({latestUser:true}).result.user,'prompt');assert.equal(status({tail:false}),'unknown');}
 if(mode==='destination'){assert.equal(test({body:false,footer:false}).result.marker,'user-stable-1');assert.equal(status({busy:true}),'generating');assert.equal(status({tail:false}),'turn_missing');}
-if(mode==='auto'){const r=test().result;assert.equal(r.status,'ok');assert.equal(r.id,'assistant-stable-1');assert.equal(r.userId,'user-stable-1');assert.equal(r.text,'reply');assert.equal(status({busy:true}),'generating');assert.equal(status({tail:false}),'turn_missing');assert.equal(status({latestUser:true}),'no_reply');assert.equal(status({body:false}),'response_missing');assert.equal(status({footer:false}),'response_missing');assert.equal(status({missingID:true}),'response_ambiguous');}
+if(mode==='auto'){const r=test().result;assert.equal(r.status,'ok');assert.equal(r.id,'assistant-stable-1');assert.equal(r.userId,'user-stable-1');assert.equal(r.text,'reply');assert.equal(status({busy:true}),'generating');assert.equal(status({tail:false}),'turn_missing');assert.equal(status({latestUser:true}),'no_reply');assert.equal(status({body:false}),'response_missing');assert.equal(status({footer:false}),'ok');assert.equal(status({footer:2}),'ok');assert.equal(status({streaming:true}),'generating');assert.equal(test({body:false,engine:true,footer:false}).result.text,'engine reply\n\nnext block');assert.equal(test({mixed:true,nested:true}).result.text,'reply\n\nnext block');assert.equal(test({mixed:true}).result.text,'reply\n\nengine reply\n\nnext block');assert.equal(test({body:false}).result.reason,'assistant_body_missing');assert.equal(status({missingID:true}),'response_ambiguous');}
 if(mode==='write'){assert.equal(status({home:true}),'filled');assert.equal(status({draft:'manual'}),'draft_exists');assert.equal(status({draft:'line 1\nline 2'}),'filled');assert.equal(status({busy:true}),'generating');assert.equal(test().clicked,0);}
 if(mode==='prepared'||mode==='click'){const draft='line 1\nline 2';const r=test({draft});assert.equal(r.result.status,mode==='click'?'sent_click':'send_ready');assert.equal(r.clicked,mode==='click'?1:0);assert.equal(status({draft:'wrong'}),'draft_changed');assert.equal(status({draft,disabled:true}),'send_wait');assert.equal(status({draft,multipleButtons:true}),'send_ambiguous');assert.equal(status({draft,busy:true}),'generating');}
 if(mode==='posted'||mode==='auto'){

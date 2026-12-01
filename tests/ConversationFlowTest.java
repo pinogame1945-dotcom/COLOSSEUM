@@ -52,6 +52,23 @@ public final class ConversationFlowTest {
   eq(MentionRouting.pendingControl(a,mask,MentionRouting.STOP).optString("id"),"c4");
   eq(DeliveryEngine.state(ArenaHistory.find(a,"m2"),0),DeliveryEngine.COMPLETE);
   eq(DeliveryEngine.state(ArenaHistory.find(a,"c3"),0),DeliveryEngine.COMPLETE);
-  System.out.println("PASS rotation, human insertion, directed exchange, multi-return, restore, long body, STOP");
+  // Explicit YOU routing must not depend on the preceding Claude DOM.
+  for(String phase:Arrays.asList("initial","boundary","human_wait"))yes(ConversationFlow.humanPriority(phase,true));
+  for(String phase:Arrays.asList("dispatch","click","wait","ended"))yes(!ConversationFlow.humanPriority(phase,true));
+  yes(!ConversationFlow.humanPriority("boundary",false));
+  yes(!ConversationFlow.needsSourceForDispatch("human","old Claude answer"));
+  yes(ConversationFlow.needsSourceForDispatch("round","old Claude answer"));
+  yes(!ConversationFlow.needsSourceForDispatch("round",""));
+  JSONArray b=new JSONArray();ConversationFlow direct=new ConversationFlow(mask,5);
+  JSONObject old=msg(b,"claude-old","Claude","@ChatGPT");direct.afterReply(old,5,false);
+  yes(direct.directed());
+  msg(b,"human-direct","YOU","ask Muse");
+  DeliveryEngine.Job override=direct.nextJob(b,"claude-old","human-direct",1);
+  eq(override.to,1);eq(override.kind,"human");eq(override.primary(),"human-direct");
+  JSONObject response=msg(b,"human-reply","モガドール","done");
+  direct.afterReply(response,1,true);
+  yes(direct.directed());eq(direct.owner,5);eq(direct.done,0);
+  eq(direct.nextJob(b,"human-reply","",-1).to,0);
+  System.out.println("PASS rotation, human insertion, directed exchange, multi-return, restore, long body, STOP, explicit human priority");
  }
 }

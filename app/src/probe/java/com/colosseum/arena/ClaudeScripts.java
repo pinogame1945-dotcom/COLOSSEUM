@@ -138,11 +138,18 @@ final class ClaudeScripts {
  const answer=message(e,'assistant'),id=messageId(answer,'assistant'),u=userData(a[n-2]);
  if(!id||!u||id===u.userId)return {status:'response_ambiguous',reason:'message_id_or_prompt',turns:n};
  if(answer.hasAttribute('data-busy')||answer.getAttribute('data-is-streaming')==='true')return generationStatus();
- const roots=list(answer,'[data-perf-reply-text]');
- const b=roots.filter(x=>!roots.some(y=>y!==x&&y.contains(x)));
- if(!b.length||list(answer,'[data-testid="message-actions"]').length!==1)return {status:'response_missing',reason:'body_or_footer',turns:n};
- const text=b.map(x=>norm(x.innerText)).filter(Boolean).join('\\n\\n');
- return text?{status:'ok',kind:'candidate',id,text,...u,lastRole:'assistant',turns:n}:{status:'no_reply'};
+ // Both the old reply wrapper and the transcript engine's rendered
+ // markdown are supported. Query together to preserve DOM order and
+ // remove nested duplicates, not equal text in distinct blocks.
+ const roots=list(answer,'[data-perf-reply-text], [data-transcript-engine-root] .standard-markdown');
+ const nonempty=roots.filter(x=>norm(x.innerText));
+ const b=nonempty.filter(x=>!nonempty.some(y=>y!==x&&y.contains(x)));
+ const footers=list(answer,'[data-testid="message-actions"]').length;
+ const text=b.map(x=>norm(x.innerText)).join('\\n\\n');
+ if(!text)return {status:'response_missing',reason:'assistant_body_missing',turns:n,lastRole:'assistant',bodyCount:roots.length,footerCount:footers};
+ // Action controls may be hidden, duplicated, or absent in artifact replies.
+ // Generation markers and the Java stable-response gate remain authoritative.
+ return {status:'ok',kind:'candidate',id,text,...u,lastRole:'assistant',turns:n,bodyCount:b.length,footerCount:footers};
  """);}
  static String write(String value,String owner){return run("const body="+JSONObject.quote(value)+";const token="+JSONObject.quote(owner)+";"+"""
  if(!editor||!scope||!home&&!thread)return {status:'composer_missing'};
