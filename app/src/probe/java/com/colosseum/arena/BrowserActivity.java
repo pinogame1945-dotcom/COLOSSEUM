@@ -1111,9 +1111,14 @@ public final class BrowserActivity extends Activity {
   LiveRelay run=live;
   int remaining=run.remaining()-(run.dispatching?1:0);
   if(!run.queue.offer(body,target,remaining,Participants.next(run.mask,run.who),run.mask)){tell("予約済み、または残り送信回数が不足しています");return;}
-  run.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(run.pair,run.humanKey,"YOU",body,(target<0?run.mask:1<<target));arenaDraft.setText("");run.humanClickIssued=false;logRelay("AUTO YOUの発言を予約");refreshArena();if(run.atBoundary)run.advance();
+  run.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(run.pair,run.humanKey,"YOU",body,(target<0?run.mask:1<<target));arenaDraft.setText("");run.humanClickIssued=false;if(!run.persist())return;logRelay("AUTO YOUの発言を予約");refreshArena();if(run.atBoundary)run.advance();
  }
 
+ private JSONObject relayCheckpoint(String pair){
+  try{return new JSONObject(getSharedPreferences("relay_resume_v1",MODE_PRIVATE).getString(pair,"{}"));}
+  catch(JSONException e){return new JSONObject();}
+ }
+ private void clearRelayCheckpoint(String pair){getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(pair).commit();}
  private void startLive(){startLive(null,-1);}
  private void startLive(String human,int target){startLive(human,target,false);}
  private void startLive(String human,int target,boolean approvedImage){
@@ -1126,20 +1131,32 @@ public final class BrowserActivity extends Activity {
   }
   int from=effectiveStart();
   final String pair=pairKey();if(pair.isEmpty()){tell("全参加AIのスレッドを開いてください");return;}
+  final JSONObject saved=relayCheckpoint(pair);
+  final boolean hasSaved=saved.has("phase"), resume=human==null&&hasSaved;
+  if(approvedImage&&hasSaved&&!saved.optString("phase").equals("boundary")){tell("前回の中継が未完了です。先にSTARTで再開するか、通常のYOU発言で新規開始してください");return;}
+  final boolean[] useResume={resume};
   Runnable launch=()->{
     if(live!=null||bootstrap!=null||relaying||inspecting||clearing||mask!=roomMask||!pair.equals(pairKey())||(imageRun?!imageSendAllowed():attachments.busy()))return;for(int ai:Participants.tabs(mask))if(!top(ai,pages[ai])||!urls[ai].equals(pages[ai].getUrl()))return;
-    live=new LiveRelay(pages,urls,from,pair,rounds==0?0:rounds*Integer.bitCount(mask),mask);if(human!=null){if(!live.queue.offer(human,target,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,(target<0?mask:1<<target));arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
+    int freshLimit=rounds==0?0:rounds*Integer.bitCount(mask);
+    int savedLimit=saved.optInt("limit",freshLimit),savedSent=saved.optInt("sent",0);
+    boolean finished=useResume[0]&&savedLimit>0&&savedSent>=savedLimit&&"boundary".equals(saved.optString("phase"));
+    live=new LiveRelay(pages,urls,useResume[0]?saved.optInt("first",from):from,pair,useResume[0]&&!finished?savedLimit:freshLimit,mask);
+    if(useResume[0]){try{live.restore(saved,finished);}catch(Exception e){live=null;tell("再開記録を復元できません。新規開始を選択してください");return;}}
+    if(human!=null){if(!live.queue.offer(human,target,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,(target<0?mask:1<<target));arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
     try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
    };
   if(approvedImage){if(imageRun)launch.run();return;}
-  new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
-   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+"。"+(rounds==0?"STOPまで（異常時停止）":"最大"+(rounds*Integer.bitCount(mask))+"送信")+"。人間の発言も含む。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
-   .setNegativeButton("取消",null).setPositiveButton("START",(d,i)->launch.run()).show();
+  AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
+   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(resume?"前回の中継状態から再開します。送信結果が不明な場合は照合のみ行い再送しません。":human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+(hasSaved&&!resume?"。前回の再開記録は今回の発言で置き換えます。未確認の投稿・下書きは公式画面で確認してください":"")+"。"+(rounds==0?"STOPまで（異常時停止）":"設定上限 "+(rounds*Integer.bitCount(mask))+"送信")+"。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
+   .setNegativeButton("取消",null).setPositiveButton(resume?"再開":"START",(d,i)->launch.run());
+  if(resume)dialog.setNeutralButton("新規開始",(d,i)->new AlertDialog.Builder(this).setMessage("前回の再開記録を置き換えます。未確認の投稿や下書きは公式画面で確認してください。").setNegativeButton("取消",null).setPositiveButton("新規開始",(x,y)->{useResume[0]=false;launch.run();}).show());
+  dialog.show();
  }
  void liveServiceReady(){if(bootstrap!=null)bootstrap.begin();else if(live!=null)live.begin();}
  void liveServiceStopped(){if(bootstrap!=null)finishBootstrap("常駐サービス停止");else if(live!=null)stopLive("常駐サービス停止");}
  private void stopLive(String why){
   LiveRelay old=live;if(old==null)return;
+  boolean saved=old.checkpoint();
   live=null;old.handler.removeCallbacksAndMessages(null);
   autoStatus.setVisibility(View.GONE);autoStatus.setText("AUTO: "+why+" / "+old.progress());
   logRelay("AUTO STOP "+why+" / "+old.progress());
@@ -1147,7 +1164,8 @@ public final class BrowserActivity extends Activity {
   if(!old.humanKey.isEmpty())stopHistory(old.pair,old.humanKey);
   if(!old.receiptKey.isEmpty())stopHistory(old.pair,old.receiptKey);
   if(!old.contextKey.isEmpty())stopHistory(old.pair,old.contextKey);
-  if(old.queue.pending()){
+  if(saved)lastAutoOutcome+=" / STARTで続きから再開";
+  if(old.queue.pending()&&!saved){
    if(old.imagePending==0&&old.queue.untouched()&&!old.humanClickIssued&&old.pair.equals(pairKey())&&arenaDraft.length()==0){
     arenaDraft.setText(old.queue.text());arenaTarget.setSelection(old.queue.target()<0?0:Participants.index(roomMask,old.queue.target())+1);lastAutoOutcome+=" / YOU未送信を入力欄へ復元";
    }else{
@@ -1167,9 +1185,35 @@ public final class BrowserActivity extends Activity {
   String latest="",latestKey="",dispatchAuthor="",humanKey="",receiptKey="",contextKey="",beforePost=""; boolean receiptDone=false;
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
   final String[] lastId={"","","","",""},lastUserId={"","","","",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
-  int sent=0,who;String body="",stableId="",stableText="";int stable=0,mismatch=0;
+  int sent=0,who,dispatchTo=-1,initialScan=0;String body="",stableId="",stableText="",phase="initial";int stable=0,mismatch=0;
+  boolean restoredRun=false;
   long deadline=0;boolean started=false;
   LiveRelay(WebView[] p,String[] u,int f,String k,int max,int m){pages=p;urls=u;first=f;who=f;pair=k;limit=max;mask=m;}
+  boolean checkpoint(){
+   try{
+    JSONObject o=new JSONObject().put("phase",phase).put("mask",mask).put("first",first).put("who",who).put("to",dispatchTo).put("limit",limit).put("sent",sent)
+     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("receiptDone",receiptDone).put("body",body)
+     .put("imagePending",imagePending).put("directAttachment",directAttachment).put("attachmentName",attachmentName).put("attachmentIsImage",attachmentIsImage)
+     .put("queueText",queue.text()).put("queueTarget",queue.target()).put("queueUntouched",queue.untouched());
+    JSONArray ids=new JSONArray(),users=new JSONArray(),pending=new JSONArray();
+    for(int i=0;i<5;i++){ids.put(lastId[i]);users.put(lastUserId[i]);}
+    for(int t:queue.remainingOrder())pending.put(t);
+    o.put("ids",ids).put("users",users).put("queue",pending);
+    return getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().putString(pair,o.toString()).commit();
+   }catch(Exception e){flight.record("RESUME SAVE ERROR");return false;}
+  }
+  void restore(JSONObject o,boolean finished)throws JSONException{
+   phase=o.getString("phase");who=o.getInt("who");dispatchTo=o.optInt("to",-1);sent=finished?0:o.getInt("sent");
+   if(o.getInt("mask")!=mask||!Participants.has(mask,first)||!Participants.has(mask,who)||sent<0||limit<0||!java.util.Arrays.asList("initial","boundary","dispatch","click","wait").contains(phase)||(("dispatch".equals(phase)||"click".equals(phase))&&!Participants.has(mask,dispatchTo)))throw new JSONException("resume state");
+   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");
+   imagePending=o.optInt("imagePending");directAttachment=o.optBoolean("directAttachment");attachmentName=o.optString("attachmentName");attachmentIsImage=o.optBoolean("attachmentIsImage",true);
+   JSONArray ids=o.getJSONArray("ids"),users=o.getJSONArray("users"),q=o.getJSONArray("queue");
+   for(int i=0;i<5;i++){lastId[i]=ids.getString(i);lastUserId[i]=users.getString(i);if(!lastId[i].isEmpty())seen.add(i+":"+lastId[i]);}
+   int[] pending=new int[q.length()];for(int i=0;i<pending.length;i++)pending[i]=q.getInt(i);
+   queue.restore(o.optString("queueText"),o.optInt("queueTarget",-1),pending,mask,o.optBoolean("queueUntouched"));
+   restoredRun=true;
+  }
+  boolean persist(){if(checkpoint())return true;stopLive("再開記録保存失敗・送信停止");return false;}
   int remaining(){return limit==0?Integer.MAX_VALUE:Math.max(0,limit-sent);}
   String progress(){return sent+"/"+(limit==0?"∞":Integer.toString(limit));}
   boolean active(){return live==this&&!isFinishing()&&!isDestroyed();}
@@ -1181,6 +1225,13 @@ public final class BrowserActivity extends Activity {
   void update(String msg){if(!active())return;autoStatus.setText("AUTO: "+msg+" / "+progress());logRelay("AUTO "+msg+" / "+progress());LiveRelayService.update(msg+" / "+progress());refreshArena();}
   void later(Runnable fn,long delay){handler.postDelayed(()->{if(valid())fn.run();},delay);}
   void begin(){if(started||!valid())return;started=true;if(limit!=0)handler.postDelayed(()->{if(active())stopLive("全体タイムアウト");},Math.max(18L,3L*limit+3)*60*1000L);
+   if(restoredRun){
+    if(imagePending!=0){stopLive("残存添付の自動復元は未対応・公式画面を確認");return;}
+    if("boundary".equals(phase)){atBoundary=true;advance();return;}
+    if("dispatch".equals(phase)){dispatching=true;fill(dispatchTo);return;}
+    if("click".equals(phase)){dispatching=true;recoverClick();return;}
+    if("wait".equals(phase)){deadline=android.os.SystemClock.elapsedRealtime()+180000L;select(who);checkPostedThenReply();return;}
+   }
    if(queue.pending()){atBoundary=true;advance();return;}
    baseline(Participants.next(mask,first));}
   void baseline(int tab){
@@ -1233,7 +1284,18 @@ public final class BrowserActivity extends Activity {
       lastId[who]=id;lastUserId[who]=r.optString("userId");seen.add(who+":"+id);logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
       if(!initial)confirmReceipt();
       latestKey=who+":"+id;appendHistory(pair,displayName(who),text,"回答確認",latestKey);
-      latest=text;atBoundary=true;advance();return;
+      latest=text;
+      if(initial&&!queue.pending()){
+       int to=Participants.next(mask,who);
+       JSONObject prior=ArenaHistory.find(history(pair),latestKey);
+       if(prior!=null&&(prior.optInt("posted")&(1<<to))!=0){
+        initialScan|=1<<who;
+        if((initialScan&(1<<to))!=0){stopLive("全AIの最新回答は中継済み・新規発言待ち");return;}
+        who=to;stable=0;stableId="";stableText="";select(who);later(()->waitReply(true),400);return;
+       }
+       if(prior!=null&&(prior.optInt("targets")&(1<<to))!=0&&prior.optBoolean("stopped")){stopLive("以前の中継結果未確認・自動再送なし");return;}
+      }
+      phase="boundary";atBoundary=true;if(persist())advance();return;
      }
     }else{
      stable=0;stableId="";stableText="";
@@ -1242,7 +1304,7 @@ public final class BrowserActivity extends Activity {
     later(()->{if(initial)waitReply(true);else checkPostedThenReply();},2000);
    });
   }
-  void confirmReceipt(){if(receiptDone)return;receiptDone=true;markPosted(pair,receiptKey,who);if(!contextKey.isEmpty())markPosted(pair,contextKey,who);logRelay("AUTO 投稿確認 "+NAMES[who]);}
+  void confirmReceipt(){if(receiptDone)return;receiptDone=true;markPosted(pair,receiptKey,who);if(!contextKey.isEmpty())markPosted(pair,contextKey,who);logRelay("AUTO 投稿確認 "+NAMES[who]);checkpoint();}
   void checkPostedThenReply(){if(receiptDone){waitReply(false);return;}eval(who,RelayScripts.posted(who),p->{String marker=p.optString("marker");if("posted".equals(p.optString("status"))&&!beforePost.isEmpty()&&!marker.isEmpty()&&!marker.equals(beforePost)&&canonical(p.optString("user")).equals(canonical(body))){confirmReceipt();update(NAMES[who]+" 回答生成中");}waitReply(false);});}
   String canonical(String s){return s.replaceAll("[\\p{Z}\\s]+"," ").trim();}
   void advance(){
@@ -1250,6 +1312,7 @@ public final class BrowserActivity extends Activity {
    if(remaining()==0){stopLive("完了・最終応答確認");return;}
    if(queue.pending()){
     int to=queue.next();
+    beforePost="";restoredRun=false;
     String human=queue.text();
     if(humanKey.isEmpty()){stopLive("予約IDなし");return;}
     dispatchAuthor="YOU";
@@ -1261,13 +1324,14 @@ public final class BrowserActivity extends Activity {
     atBoundary=false;dispatching=true;fill(to);return;
    }
    if(pauseRequested){update("一時停止中・発言可能");return;}
-   humanKey="";
+   humanKey="";beforePost="";restoredRun=false;
    dispatchAuthor=displayName(who);body="["+dispatchAuthor+"]\n"+latest;
    receiptKey=latestKey;contextKey="";addTarget(pair,receiptKey,Participants.next(mask,who));receiptDone=false;
    if(body.length()>16000){stopLive("回答が長すぎます");return;}
    atBoundary=false;dispatching=true;fill(Participants.next(mask,who));
   }
   void fill(int to){
+   phase="dispatch";dispatchTo=to;if(!persist())return;
    update(dispatchAuthor+" → "+NAMES[to]+" 入力");select(to);
    // A YOU-started run has no global baseline. Initialize only the next actual recipient.
    later(()->{if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),android.os.SystemClock.elapsedRealtime()+180000L);else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));},400);
@@ -1292,13 +1356,28 @@ public final class BrowserActivity extends Activity {
     if(result==DestinationCheck.Result.BLOCKED){stopLive("宛先確認停止 "+NAMES[to]+" / "+state);return;}
     if(result==DestinationCheck.Result.EXHAUSTED){stopLive("宛先確認タイムアウト "+NAMES[to]+" / "+state);return;}
     if(result==DestinationCheck.Result.WAIT){later(()->checkDestination(to,check),1000);return;}
-    eval(to,RelayScripts.posted(to),posted->{beforePost=posted.optString("marker");
+    eval(to,RelayScripts.posted(to),posted->{
+     String marker=posted.optString("marker");
+     if(restoredRun&&!beforePost.isEmpty()&&!beforePost.equals(marker)){stopLive("宛先投稿が変化・自動再送なし");return;}
+     beforePost=marker;if(!persist())return;
+     if(restoredRun){
+      eval(to,RelayScripts.sendPrepared(to,body,false),prepared->{
+       String stateNow=prepared.optString("status");
+       if("send_ready".equals(stateNow)||"send_wait".equals(stateNow)){restoredRun=false;readyToSend(to,0);return;}
+       if(!"draft_changed".equals(stateNow)){stopLive("再開下書き確認失敗 "+stateNow);return;}
+       restoredRun=false;writeDraft(to);
+      });return;
+     }
+     writeDraft(to);
+    });
+   });
+  }
+  void writeDraft(int to){
     eval(to,RelayScripts.write(to,body,false),r->{
      logRelay("AUTO fill "+NAMES[to]+" / "+r.optString("status")+relayCounts(r));
      if(!"filled".equals(r.optString("status"))&&!"verify_pending".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
      later(()->readyToSend(to,0),350);
-    });});
-   });
+    });
   }
   void readyToSend(int to,int attempt){
    final boolean requireImage=(imagePending&(1<<to))!=0;
@@ -1311,13 +1390,35 @@ public final class BrowserActivity extends Activity {
     if(!"send_ready".equals(state)){stopLive("未送信 "+state+relayCounts(r));return;}
     logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
     if("YOU".equals(dispatchAuthor))humanClickIssued=true;
+    phase="click";dispatchTo=to;if(!persist())return;
     eval(to,RelayScripts.sendPrepared(to,body,true,checkPreview,attachmentName,attachmentIsImage),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){stopLive("送信結果不明 "+clicked.optString("status"));return;}
-     if(requireImage){imagePending&=~(1<<to);logRelay("AUTO attachment send clicked "+NAMES[to]);}
-      if("YOU".equals(dispatchAuthor)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
-     dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
-     update(NAMES[to]+" 回答生成待ち（投稿確認中）");later(()->checkPostedThenReply(),500);
+     acceptedClick(to);
     });
+   });
+  }
+  void acceptedClick(int to){
+   if((imagePending&(1<<to))!=0){imagePending&=~(1<<to);logRelay("AUTO attachment send clicked "+NAMES[to]);}
+   if("YOU".equals(dispatchAuthor)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
+   dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";phase="wait";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
+   if(!persist())return;
+   update(NAMES[to]+" 回答生成待ち（投稿確認中）");later(()->checkPostedThenReply(),500);
+  }
+  void recoverClick(){
+   if(beforePost.isEmpty()){stopLive("送信結果不明・比較用投稿IDなし（再送しません）");return;}
+   int to=dispatchTo;select(to);update(NAMES[to]+" 前回の投稿を照合中（再送なし）");
+   long until=android.os.SystemClock.elapsedRealtime()+180000L;
+   later(()->readRecoveredClick(to,until),400);
+  }
+  void readRecoveredClick(int to,long until){
+   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("前回の送信結果不明・自動再送なし");return;}
+   eval(to,RelayScripts.posted(to),p->{
+    String marker=p.optString("marker");
+    if("posted".equals(p.optString("status"))&&!marker.isEmpty()&&!marker.equals(beforePost)){
+     if(!canonical(p.optString("user")).equals(canonical(body))){stopLive("別の投稿を検出・自動再送なし");return;}
+     acceptedClick(to);return;
+    }
+    later(()->readRecoveredClick(to,until),1500);
    });
   }
  }
