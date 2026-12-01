@@ -140,3 +140,6 @@ Standalone final line @ChatGPT, @モガドール (or @Muse), @Grok, @DeepSeek, @
 
 ## v0.34.1 — Claude long-prompt confirmation
 Read the user bubble's observed p.whitespace-pre-wrap.break-words descendants, preserving raw textContent, hard breaks, paragraph innerText and the original display representation. Use exact canonical equality of one candidate for bootstrap, posted receipt, reply and uncertain-click recovery; retain prior message-ID checks. Diagnose lengths and first mismatch indices without logging text. Context-only sharing is shown separately from direct delivery. Existing checkpoint body is reused; no automatic resend. Real device verification still required.
+
+## v0.34.2 — Delivery lifecycle
+Explicit new START or YOU after STOP abandons old delivery requests while preserving conversation, confirmed receipts and context-sharing flags. Ordinary resume retains the saved dispatch/click/wait state. At a safe boundary, retire stale stopped and attempted destinations from older versions without marking them posted or canceling untouched recipients. Old canceled requests remain eligible as context, never as direct requests. If all visible answers are old closed requests, submit a new YOU message. Device verification required.
