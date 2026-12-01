@@ -43,6 +43,18 @@ public final class DeliveryEngineTest {
   MentionRouting.abandonPrevious(h);DeliveryEngine.cancelClosed(h,mask);
   eq(DeliveryEngine.state(human,1),DeliveryEngine.COMPLETE);eq(DeliveryEngine.state(human,5),DeliveryEngine.CANCELLED);eq(DeliveryEngine.state(reply,5),DeliveryEngine.CANCELLED);
   yes(DeliveryEngine.next(h,mask,"",-1,null)==null);
-  System.out.println("PASS delivery IDs, batch ordering, grouped replies, recovery and cancellation");
+  JSONArray v=new JSONArray();JSONObject source=msg(v,"source","ChatGPT","long");
+  DeliveryEngine.Job remap=DeliveryEngine.fallback(source,1);
+  DeliveryEngine.begin(v,remap);DeliveryEngine.waiting(v,remap.keys,1);DeliveryEngine.posted(v,remap.keys,1,"temporary");
+  JSONObject result=msg(v,"result","モガドール","verified");
+  DeliveryEngine.rebindMuse(v,remap.keys,"temporary","formal");
+  DeliveryEngine.complete(v,remap.keys,1,"formal",result);
+  eq(DeliveryEngine.record(source,1).optString("postInitial"),"temporary");
+  eq(DeliveryEngine.record(source,1).optString("post"),"formal");
+  eq(DeliveryEngine.record(source,1).optString("state"),DeliveryEngine.COMPLETE);
+  DeliveryEngine.rebindMuse(v,remap.keys,"temporary","formal");
+  DeliveryEngine.complete(v,remap.keys,1,"formal",result);
+  rejected=false;try{DeliveryEngine.rebindMuse(v,remap.keys,"formal","different");}catch(JSONException e){rejected=true;}yes(rejected);
+  System.out.println("PASS delivery IDs, batch ordering, grouped replies, recovery, cancellation and Muse rebind");
  }
 }

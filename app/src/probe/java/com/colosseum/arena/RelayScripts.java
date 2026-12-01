@@ -28,36 +28,6 @@ final class RelayScripts {
  private static String origin(int tab){
   return tab==0?"(location.hostname==='chatgpt.com'||location.hostname==='www.chatgpt.com')":"(location.hostname==='muse.ai'||location.hostname.endsWith('.muse.ai'))";
  }
- static String progressFunction(){return """
-   const progressChars=roots=>{
-    const unique=[...new Set(roots)].filter(e=>e&&!roots.some(other=>other&&other!==e&&other.contains?.(e)));
-    return unique.reduce((n,e)=>n+String(e.textContent??e.innerText??'').length,0);
-   };
-   """;
- }
- private static String generationProbe(int tab){return progressFunction()+(tab==0?"""
-   const generationSize=()=>{
-    const turns=list(document,'[data-virtualized-turn]'),last=turns[turns.length-1];
-    if(!last)return 0;
-    const roots=list(last,'[data-response-body]');
-    return progressChars(roots.length?roots:list(last,'[data-message-author-role="assistant"]'));
-   };
-   """:"""
-   const generationSize=()=>{
-    const logs=list(document,'[role="log"]');if(logs.length!==1)return 0;
-    const items=list(logs[0],'[data-message-item][data-message-role]'),last=items[items.length-1];
-    if(!last||last.getAttribute('data-message-role')!=='assistant')return 0;
-    const turn=last.getAttribute('data-message-turn-id')||'',group=[last];
-    if(turn)for(let i=items.length-2;i>=0;i--){
-     const e=items[i];if(e.getAttribute('data-message-role')!=='assistant'||e.getAttribute('data-message-turn-id')!==turn)break;
-     group.unshift(e);
-    }
-    return progressChars(group.flatMap(e=>list(e,'[data-hatch-assistant-message-body]')));
-   };
-   """)+"""
-   const generationStatus=()=>({status:'generating',progressChars:generationSize()});
-   """;
- }
  private static String prelude(int tab){
   return "(()=>{if(location.protocol!=='https:'||location.port&&location.port!=='443'||!"+origin(tab)+")return {status:'origin'};"+"""
    const visible=e=>e&&e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
@@ -185,7 +155,7 @@ final class RelayScripts {
  static String read(int tab,boolean selectedOnly){if(tab==5)return ClaudeScripts.read();if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
  static String autoRead(int tab){if(tab==5)return ClaudeScripts.read();if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
-  return prelude(tab)+generationProbe(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+(tab==0?"""
+  return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+(tab==0?"""
    if(!scope){
     const raw=String(document.body?.innerText||'');
     const compact=raw.replace(/\\s+/g,'');
@@ -196,7 +166,7 @@ final class RelayScripts {
    }
    """:"")+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
-   if(busy())return generationStatus();
+   if(busy())return {status:'generating'};
    const chosen=String(window.getSelection()||'').trim();
    if(!auto&&chosen)return {status:'ok',text:chosen,kind:'selection'};
    if(selectedOnly)return {status:'selection_required'};
@@ -210,7 +180,7 @@ final class RelayScripts {
    const bodies=roots.filter(e=>!roots.some(other=>other!==e&&other.contains?.(e)));
    if(!bodies.length)return {status:'response_missing',reason:'assistant_body_missing',bodyCount:0};
    const state=last.querySelector('[data-talvt-turn-state]');
-   if(!state||state.getAttribute('data-talvt-turn-state')!=='complete')return {status:'turn_not_complete',progressChars:generationSize()};
+   if(!state||state.getAttribute('data-talvt-turn-state')!=='complete')return {status:'turn_not_complete'};
    const ids=[...new Set(bodies.flatMap(e=>{
     const markers=[e,...list(e,'[data-chatgpt-selection-message-id]')];
     const found=markers.map(m=>m.getAttribute('data-chatgpt-selection-message-id')||'').filter(Boolean);
@@ -249,7 +219,7 @@ final class RelayScripts {
      group.unshift(item);
     }
    }
-   if(group.some(e=>e.getAttribute('aria-busy')==='true'||list(e,'[data-hatch-markdown-streaming="true"],[aria-busy="true"]').length))return {...generationStatus(),lastRole,turns:items.length};
+   if(group.some(e=>e.getAttribute('aria-busy')==='true'||list(e,'[data-hatch-markdown-streaming="true"],[aria-busy="true"]').length))return {status:'generating',lastRole,turns:items.length};
    const bodies=[...new Set(group.flatMap(e=>list(e,'[data-hatch-assistant-message-body]')))];
    const artifacts=[...new Set(group.flatMap(e=>list(e,'[data-testid="hatch-chat-attachment-presentation-file"]')))].length;
    const plainText=norm(bodies.map(e=>e.innerText||'').filter(s=>norm(s)).join('\\n\\n'));
@@ -264,7 +234,13 @@ final class RelayScripts {
    const user=parts.length===1?norm(parts[0].innerText):plain.length===1?norm(plain[0].innerText):'';
    const userSource=parts.length===1?'muse_paragraph':plain.length===1?'muse_plain':!previous?'muse_user_missing':'muse_ambiguous';
    const userId=previous?.getAttribute('data-message-id')||'';
-   return text?{status:'ok',text,kind:'candidate',id:turnId?'muse-turn:'+turnId:last.getAttribute('data-message-id')||'',user,userId,userSource,userCount:bubbles.length,userParts:parts.length||plain.length,lastRole,turns:items.length,artifactCount:artifacts,groupItems:group.length}:{status:'no_reply',lastRole,turns:items.length,reason:'assistant_body_empty'};
+   const userRows=items.filter(e=>e.getAttribute('data-message-role')==='user');
+   const prior=previous?userRows[userRows.indexOf(previous)-1]:null;
+   const musePriorUserId=prior?.getAttribute('data-message-id')||'';
+   const museUserIds=userRows.map(e=>e.getAttribute('data-message-id')||'');
+   const museAdjacent=!!previous&&items[items.length-group.length-1]===previous;
+   const museUnique=!!userId&&museUserIds.filter(x=>x===userId).length===1;
+   return text?{status:'ok',text,kind:'candidate',id:turnId?'muse-turn:'+turnId:last.getAttribute('data-message-id')||'',user,userId,userSource,musePriorUserId,museUserIds,museAdjacent,museUnique,userCount:bubbles.length,userParts:parts.length||plain.length,lastRole,turns:items.length,artifactCount:artifacts,groupItems:group.length}:{status:'no_reply',lastRole,turns:items.length,reason:'assistant_body_empty'};
    """)+"})()";
  }
 
@@ -301,14 +277,14 @@ final class RelayScripts {
   if(tab==5)return ClaudeScripts.posted();
   if(tab==4)return DeepSeekScripts.posted();
   if(tab==3)return GrokScripts.posted();
-  return prelude(tab)+generationProbe(tab)+"const destination="+destination+";"+"""
+  return prelude(tab)+"const destination="+destination+";"+"""
    if(destination){
     if(!scope){
      const raw=String(document.body?.innerText||'');
      if(raw.replace(/\\s+/g,'').includes('一時的な制限により、このチャットを読み込めません')||/temporary restriction/i.test(raw))return {status:'service_restricted'};
      return {status:'composer_missing'};
     }
-    if(busy())return generationStatus();
+    if(busy())return {status:'generating'};
     if(list(scope,editorSelector).filter(usable).length!==1)return {status:'composer_ambiguous'};
    }
    """+(tab==0?"""

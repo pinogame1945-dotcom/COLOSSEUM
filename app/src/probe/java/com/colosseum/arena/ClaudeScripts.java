@@ -69,11 +69,7 @@ final class ClaudeScripts {
  const draftMatch=body=>{const expected=editorNorm(body),raw=editorNorm(editor?.innerText),struct=editor?paragraphText(editor):null;
   return !!expected&&(raw===expected||struct!==null&&editorNorm(struct)===expected);
  };
- """+RelayScripts.progressFunction()+"""
- const generationStatus=()=>{
-  const tail=lastRow(),answer=tail&&role(tail)==='assistant'?message(tail,'assistant'):null;
-  return {status:'generating',progressChars:answer?progressChars(list(answer,'[data-perf-reply-text]')):0};
- };
+ const generationStatus=()=>({status:'generating'});
  """+body+"})()";}
  static String blank(){return run("""
  if(document.readyState!=='complete'||!editor||!scope)return {status:'not_ready',reason:'composer_missing'};

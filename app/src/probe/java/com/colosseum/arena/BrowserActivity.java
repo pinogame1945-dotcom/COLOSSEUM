@@ -496,7 +496,7 @@ public final class BrowserActivity extends Activity {
   final String name,seed,initialText;final int mask=roomMask;final int[] ais=Participants.tabs(mask);final String[] previous,created={"","","","","",""},answers={"","","","","",""},answerIds={"","","","","",""};final String[] sampleId={"","","","","",""},sampleText={"","","","","",""};final int[] answerStable=new int[NAMES.length];
   final String[] seedPost={"","","","","",""},seedThread={"","","","","",""};final int[] blankCount=new int[NAMES.length];final String[] blankUrl={"","","","","",""};String writeUrl="";
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
-  String status="常駐サービス起動待ち",lastCheck="未確認";long deadline;final long began=android.os.SystemClock.elapsedRealtime();int tab=0,stage=0;boolean mutation=false,started=false;final boolean[] posted=new boolean[NAMES.length];
+  String status="常駐サービス起動待ち",lastCheck="未確認";long deadline;GenerationWatch seedWatch;final long began=android.os.SystemClock.elapsedRealtime();int tab=0,stage=0;boolean mutation=false,started=false;final boolean[] posted=new boolean[NAMES.length];
   int total(){return ais.length*3+1;}int index(int t){return Participants.index(mask,t);}
   Bootstrap(String n,String s,String[] old){name=n;initialText=s;seed=MentionRouting.rules(mask)+"[YOU]\n"+s;previous=old;}
   boolean active(){return bootstrap==this&&!isDestroyed()&&!isFinishing();}
@@ -543,7 +543,7 @@ public final class BrowserActivity extends Activity {
   }
   void ready(int t,int attempt){if(attempt==0)deadline=android.os.SystemClock.elapsedRealtime()+30000L;if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}eval(t,RelayScripts.sendPrepared(t,seed,false),r->{if(!"send_ready".equals(r.optString("status"))||android.os.SystemClock.elapsedRealtime()>deadline){if(android.os.SystemClock.elapsedRealtime()<deadline&&"send_wait".equals(r.optString("status"))){later(()->ready(t,attempt+1),1000);return;}finishBootstrap("初回送信準備失敗 "+r.optString("status"));return;}
    if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}
-   eval(t,RelayScripts.sendPrepared(t,seed,true),clicked->{if(!"sent_click".equals(clicked.optString("status"))){finishBootstrap("初回送信状態不明 "+clicked.optString("status"));return;}logRelay("NEW 初回送信 "+displayName(t));step(ais.length+2*index(t)+1,displayName(t)+" 投稿・回答確認中");deadline=android.os.SystemClock.elapsedRealtime()+180000L;later(()->confirm(t),1000);});
+   eval(t,RelayScripts.sendPrepared(t,seed,true),clicked->{if(!"sent_click".equals(clicked.optString("status"))){finishBootstrap("初回送信状態不明 "+clicked.optString("status"));return;}logRelay("NEW 初回送信 "+displayName(t));step(ais.length+2*index(t)+1,displayName(t)+" 投稿・回答確認中");seedWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());later(()->confirm(t),1000);});
   });}
   boolean freshUrl(int t,String u){return ThreadLocation.createdRoute(t,u)&&!u.equals(previous[t])&&!knownThread(t,u);}
   boolean seedIdentity(int t,String u,String marker){return freshUrl(t,u)&&(seedThread[t].isEmpty()||seedThread[t].equals(u))&&PostReceipt.first(seedPost[t],marker);}
@@ -555,14 +555,18 @@ public final class BrowserActivity extends Activity {
   }
   void confirm(int t){
    if(!active())return;
-   if(android.os.SystemClock.elapsedRealtime()>deadline){finishBootstrap(displayName(t)+" 初回回答・固有URL確認タイムアウト");return;}
+   if(seedWatch.expired(android.os.SystemClock.elapsedRealtime())){finishBootstrap(displayName(t)+" 初回回答・固有URL確認タイムアウト");return;}
    if(!posted[t])eval(t,RelayScripts.posted(t),p->{String u=currentSafe(t);if("posted".equals(p.optString("status"))&&seedIdentity(t,u,p.optString("marker")))keepPartial(t,u,p.optString("marker"));confirmAnswer(t);});
    else confirmAnswer(t);
   }
   void confirmAnswer(int t){
-   eval(t,RelayScripts.autoRead(t),r->{String u=currentSafe(t);
-    if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&seedIdentity(t,u,r.optString("userId"))){
-     keepPartial(t,u,r.optString("userId"));String id=r.optString("id"),text=r.optString("text");if(t==3||t==4||t==5){if(id.equals(sampleId[t])&&text.equals(sampleText[t]))answerStable[t]++;else{sampleId[t]=id;sampleText[t]=text;answerStable[t]=1;}if(answerStable[t]<3){later(()->confirm(t),2000);return;}}created[t]=u;answers[t]=r.optString("text");answerIds[t]=r.optString("id");logRelay("NEW 固有URL・初回回答確認 "+displayName(t));
+   eval(t,RelayScripts.autoRead(t),r->{String u=currentSafe(t);seedWatch.observe(android.os.SystemClock.elapsedRealtime(),r.optString("status"));
+    // A verified empty new Muse thread can also receive an optimistic ID.
+    String observed=r.optString("userId");JSONArray users=r.optJSONArray("museUserIds");boolean oldPresent=users==null;
+    if(users!=null)for(int i=0;i<users.length();i++)if(seedPost[t].equals(users.optString(i)))oldPresent=true;
+    boolean changed=t==1&&posted[t]&&seedThread[t].equals(u)&&PostReceipt.museFirstReplacement(seedPost[t],observed,seed,r.optString("user"),users==null?-1:users.length(),r.optBoolean("museAdjacent"),r.optBoolean("museUnique"),oldPresent);
+    if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&(seedIdentity(t,u,observed)||changed)){
+     String id=r.optString("id"),text=r.optString("text");if(t==1||t==3||t==4||t==5){if(id.equals(sampleId[t])&&text.equals(sampleText[t]))answerStable[t]++;else{sampleId[t]=id;sampleText[t]=text;answerStable[t]=1;}if(answerStable[t]<3){later(()->confirm(t),2000);return;}}if(changed){logRelay("NEW 投稿ID更新 Muse / "+seedPost[t]+" -> "+observed);seedPost[t]=observed;}keepPartial(t,u,observed);created[t]=u;answers[t]=r.optString("text");answerIds[t]=r.optString("id");logRelay("NEW 固有URL・初回回答確認 "+displayName(t));
      int pos=index(t);if(pos+1<ais.length){int next=ais[pos+1];step(ais.length+2*(pos+1),displayName(next)+" 初回発言を準備中");sendSeed(next);return;}
      step(total()-1,"ARENA・履歴を保存中");
      String key=Participants.key(mask,created);
@@ -1298,31 +1302,33 @@ public final class BrowserActivity extends Activity {
   void begin(){if(started||!valid())return;started=true; // Per-phase timeout; round count still limits sends.
    if(restoredRun){
     if(imagePending!=0){stopLive("残存添付の自動復元は未対応・公式画面を確認");return;}
-    if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";if(latest.isEmpty()){atBoundary=true;advance();return;}select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
-    if("dispatch".equals(phase)){dispatching=true;if(latest.isEmpty()){fill(dispatchTo);return;}select(who);later(()->resumeSource(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
+    if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";if(latest.isEmpty()){atBoundary=true;advance();return;}select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
+    if("dispatch".equals(phase)){dispatching=true;if(latest.isEmpty()){fill(dispatchTo);return;}select(who);later(()->resumeSource(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
     if("click".equals(phase)){dispatching=true;recoverClick();return;}
     if("wait".equals(phase)){replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());select(who);checkPostedThenReply();return;}
    }
    if(queue.pending()||pendingHumans.length()>0){phase="boundary";atBoundary=true;advance();return;}
    baseline(first);}
-  void resumeSource(long until){
-   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("再開元回答確認タイムアウト");return;}
+  void resumeSource(GenerationWatch watch){
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("再開元回答確認タイムアウト");return;}
    eval(who,RelayScripts.autoRead(who),r->{
+    watch.observe(android.os.SystemClock.elapsedRealtime(),r.optString("status"));
     if(candidate(r)){
      if(!lastId[who].equals(r.optString("id"))||!latest.equals(r.optString("text"))){stopLive("停止中に中継元が変化・自動再送なし");return;}
      fill(dispatchTo);return;
     }
-    later(()->resumeSource(until),1500);
+    later(()->resumeSource(watch),1500);
    });
   }
-  void resumeBoundary(long until){
-   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("再開位置確認タイムアウト");return;}
+  void resumeBoundary(GenerationWatch watch){
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("再開位置確認タイムアウト");return;}
    eval(who,RelayScripts.autoRead(who),r->{
+    watch.observe(android.os.SystemClock.elapsedRealtime(),r.optString("status"));
     if(candidate(r)){
      if(!lastId[who].equals(r.optString("id"))||!latest.equals(r.optString("text"))){stopLive("停止中に回答が変化・新規開始で確認してください");return;}
      atBoundary=true;advance();return;
     }
-    later(()->resumeBoundary(until),1500);
+    later(()->resumeBoundary(watch),1500);
    });
   }
   void baseline(int tab){
@@ -1335,7 +1341,7 @@ public final class BrowserActivity extends Activity {
    if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("基準取得タイムアウト "+NAMES[tab]);return;}
    eval(tab,RelayScripts.autoRead(tab),r->{
     String state=r.optString("status");
-    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state,r.optInt("progressChars",-1));
+    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state);
     if(GenerationWatch.generationState(state)){
      gate.deferGeneration();if(watch.report(now,state))update(NAMES[tab]+" 基準・生成終了待ち");
      later(()->readBaseline(tab,gate,watch),2000);return;
@@ -1356,41 +1362,54 @@ public final class BrowserActivity extends Activity {
    handler.postDelayed(timeout,12000);
    try{trackedEval(tab,pages[tab],"AUTO",js,v->{if(done[0]||!active())return;done[0]=true;handler.removeCallbacks(timeout);try{if(!valid())return;JSONObject result=relayResult(v);if("service_restricted".equals(result.optString("status"))){stopLive(NAMES[tab]+" 一時的なサービス制限：自動再送なし");return;}cb.accept(result);}catch(RuntimeException e){flight.record("AUTO CALLBACK ERROR "+e.getClass().getSimpleName());stopLive(NAMES[tab]+" 回答処理エラー");}});}catch(RuntimeException e){done[0]=true;handler.removeCallbacks(timeout);stopLive(NAMES[tab]+" WebView呼出失敗");}
   }
+  boolean museIdPresent(JSONObject r,String id){
+   JSONArray ids=r.optJSONArray("museUserIds");
+   if(ids==null)return true; // Missing evidence must never authorize a replacement.
+   for(int i=0;i<ids.length();i++)if(id.equals(ids.optString(i)))return true;
+   return false;
+  }
+  boolean museReplacement(JSONObject r,String marker){
+   return who==1&&receiptDone&&PostReceipt.museReplacement(beforePost,confirmedPost,marker,body,r.optString("user"),
+    r.optString("musePriorUserId"),r.optBoolean("museAdjacent"),r.optBoolean("museUnique"),museIdPresent(r,confirmedPost));
+  }
   void waitReply(boolean initial){
    if(!valid())return;
-   if(replyWatch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("回答タイムアウト（進展なし） "+NAMES[who]);return;}
+   if(replyWatch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("回答タイムアウト（状態未確認） "+NAMES[who]);return;}
    eval(who,RelayScripts.autoRead(who),r->{
     String id=r.optString("id"),text=r.optString("text"),state=r.optString("status");
-     long now=android.os.SystemClock.elapsedRealtime();int chars=r.optInt("progressChars",-1);
-     replyWatch.observe(now,state,chars);
-     if(GenerationWatch.generationState(state)&&replyWatch.report(now,state))update(NAMES[who]+" 回答生成待ち"+(chars>=0?" / "+chars+" chars":""));
+     long now=android.os.SystemClock.elapsedRealtime();
+     replyWatch.observe(now,state);
+     if(GenerationWatch.generationState(state)&&replyWatch.report(now,state))update(NAMES[who]+" 回答生成待ち");
      boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
     if(candidate(r)&&fresh){
      // For subsequent turns verify the preceding user message identity.
       String userId=r.optString("userId");
       // The preceding user message must be new and belong to this delivery.
-      // Rendered text is deliberately not compared to the input draft.
-      if(!initial&&!PostReceipt.matches(beforePost,confirmedPost,userId)){
+      // Normal receipts use identity; Muse ID replacement requires exact body and DOM proof.
+      boolean replaced=!initial&&museReplacement(r,userId);
+      if(!initial&&!PostReceipt.matches(beforePost,confirmedPost,userId)&&!replaced){
        stable=0;stableId="";stableText="";mismatch++;
-       logRelay("AUTO 投稿ID確認待ち "+NAMES[who]+" / "+mismatch+"/5 / markerPresent="+!userId.isEmpty()+" / previous="+userId.equals(beforePost)+" / receiptBound="+!confirmedPost.isEmpty());
+       logRelay("AUTO 投稿ID確認待ち "+NAMES[who]+" / "+mismatch+"/5 / markerPresent="+!userId.isEmpty()+" / previous="+userId.equals(beforePost)+" / receiptBound="+!confirmedPost.isEmpty()+" / expected="+confirmedPost+" / observed="+userId+(who==1?" / anchor="+beforePost.equals(r.optString("musePriorUserId"))+" / bodyMatch="+PostReceipt.sameBody(body,r.optString("user"))+" / adjacent="+r.optBoolean("museAdjacent")+" / unique="+r.optBoolean("museUnique")+" / provisionalPresent="+museIdPresent(r,confirmedPost):""));
        if(mismatch>=5){stopLive("回答に対応する新規投稿IDを確認できない "+NAMES[who]);return;}
        later(()->waitReply(initial),2000);return;
       }
      mismatch=0;
      if(id.equals(stableId)&&text.equals(stableText)&&userId.equals(stableUser))stable++;else{stableId=id;stableText=text;stableUser=userId;stable=1;}
      if(stable>=3){
-      if(!initial){if(!bindReceipt(userId))return;}
+      if(!initial&&!replaced){if(!bindReceipt(userId))return;}
       String replyKey=who+":"+id;
       JSONArray ledger=history(pair);JSONObject event=ArenaHistory.find(ledger,replyKey);
       try{
        if(event==null){event=new JSONObject().put("id",replyKey).put("author",displayName(who)).put("body",text).put("mode","回答確認").put("time",System.currentTimeMillis());ledger.put(event);}
        else if(!text.equals(event.optString("body"))){stopLive("同一回答IDの本文変化・自動再送なし");return;}
+       if(replaced)DeliveryEngine.rebindMuse(ledger,requestKeys,confirmedPost,userId);
        if(!initial)DeliveryEngine.complete(ledger,requestKeys,who,userId,event);
        JSONObject previousFlow=flow.snapshot();
        if(!initial||!event.optBoolean("routePlanned")&&!MentionRouting.closed(event))flow.afterReply(event,who,!initial&&"human".equals(dispatchKind));
        else flow.next=Participants.next(mask,who);
        if(!saveHistory(pair,ledger)){flow.restore(previousFlow);stopLive("回答・配送状態保存失敗");return;}
       }catch(JSONException e){stopLive("回答と依頼の対応保存失敗");return;}
+      if(replaced){logRelay("AUTO 投稿ID更新 Muse / "+confirmedPost+" -> "+userId);confirmedPost=userId;}
       lastId[who]=id;lastUserId[who]=userId;seen.add(replyKey);
       latestKey=replyKey;latest=text;
       logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
@@ -1505,13 +1524,13 @@ public final class BrowserActivity extends Activity {
    },400);
   }
   void checkPostDestination(int to,String previous,int stableCount,GenerationWatch watch){
-   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先確認タイムアウト（進展なし・未送信） "+NAMES[to]);return;}
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先確認タイムアウト（状態未確認・未送信） "+NAMES[to]);return;}
    eval(to,RelayScripts.destination(to),r->{
     String state=r.optString("status"),marker=r.optString("marker");
-     long now=android.os.SystemClock.elapsedRealtime();int chars=r.optInt("progressChars",-1);
-     watch.observe(now,state,chars);
+     long now=android.os.SystemClock.elapsedRealtime();
+     watch.observe(now,state);
      if(!"ready".equals(state)||marker.isEmpty()){
-      if(watch.report(now,state))update(NAMES[to]+(GenerationWatch.generationState(state)?" 宛先AIの生成終了待ち（未送信）"+(chars>=0?" / "+chars+" chars":""):" 宛先投稿ID確認中 ("+state+")"));
+      if(watch.report(now,state))update(NAMES[to]+(GenerationWatch.generationState(state)?" 宛先AIの生成終了待ち（未送信）":" 宛先投稿ID確認中 ("+state+")"));
       later(()->checkPostDestination(to,"",0,watch),1000);return;
      }
     String expected=restoredRun&&!beforePost.isEmpty()?beforePost:lastUserId[to];
@@ -1527,7 +1546,7 @@ public final class BrowserActivity extends Activity {
    if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先基準タイムアウト "+NAMES[to]);return;}
    eval(to,RelayScripts.autoRead(to),r->{
     String state=r.optString("status");
-    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state,r.optInt("progressChars",-1));
+    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state);
     if(GenerationWatch.generationState(state)){
      gate.deferGeneration();if(watch.report(now,state))update(NAMES[to]+" 宛先AIの生成終了待ち（未送信）");
      later(()->recipientBaseline(to,gate,watch),1000);return;
@@ -1540,10 +1559,10 @@ public final class BrowserActivity extends Activity {
    });
   }
   void checkDestination(int to,DestinationCheck check,GenerationWatch watch){
-   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先確認タイムアウト（進展なし・未送信） "+NAMES[to]);return;}
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先確認タイムアウト（状態未確認・未送信） "+NAMES[to]);return;}
    eval(to,RelayScripts.autoRead(to),before->{
     String state=before.optString("status");
-    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state,before.optInt("progressChars",-1));
+    long now=android.os.SystemClock.elapsedRealtime();watch.observe(now,state);
     if(GenerationWatch.generationState(state)){
      check.deferGeneration();if(watch.report(now,state))update(NAMES[to]+" 宛先AIの生成終了待ち（未送信）");
      later(()->checkDestination(to,check,watch),1000);return;
@@ -1715,6 +1734,8 @@ public final class BrowserActivity extends Activity {
    if(msg.startsWith("AUTO STOP"))record("RELAY AUTO STOP "+stopCode(msg));
    else if(msg.startsWith("AUTO send ready"))record("RELAY AUTO SEND READY");
    else if(msg.startsWith("AUTO 投稿確認"))record("RELAY AUTO POST CONFIRMED");
+   else if(msg.startsWith("AUTO 投稿ID更新"))record("RELAY AUTO POST ID REBOUND");
+   else if(msg.startsWith("AUTO 投稿ID確認待ち"))record("RELAY AUTO POST ID MISMATCH");
    else if(msg.startsWith("AUTO 回答確認"))record("RELAY AUTO ANSWER CONFIRMED");
    else if(msg.startsWith("NEW 初回送信"))record("RELAY NEW SEND");
    else if(msg.startsWith("NEW 固有URL・初回回答確認"))record("RELAY NEW ANSWER CONFIRMED");

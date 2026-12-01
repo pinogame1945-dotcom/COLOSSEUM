@@ -25,7 +25,8 @@ function run(ambiguous=false,restricted=false,withComposer=false,mode='plain'){
   const extra=el('old',{'data-message-role':'assistant','data-message-turn-id':'old-turn'},{'[data-hatch-assistant-message-body]':[el('old')]});
   const reply=el('',{'data-message-role':'assistant','data-message-id':'answer-2',...(mode==='plain'?{}:{'data-message-turn-id':'turn-2'})},{'[data-hatch-assistant-message-body]':[el('answer')]});
   const file=el('',{'data-message-role':'assistant','data-message-id':'file-2','data-message-turn-id':'turn-2',...(mode==='busy'?{'aria-busy':'true'}:{})},{'[data-testid="hatch-chat-attachment-presentation-file"]':[el()]});
-  const rows=mode==='plain'?[user,extra,reply]:mode==='file-only'?[user,extra,file]:mode==='busy'?[user,extra,file,reply]:[user,extra,reply,file];
+  const previous=el('old prompt',{'data-message-role':'user','data-message-id':'user-1'});
+  const rows=mode==='rebound'?[previous,extra,user,reply]:mode==='plain'?[user,extra,reply]:mode==='file-only'?[user,extra,file]:mode==='busy'?[user,extra,file,reply]:[user,extra,reply,file];
   const log=el('',{}, {'[data-message-item][data-message-role]':rows});
   doc=el('',{}, {'[data-hatch-composer-root]':[scope],'[role="log"]':[log]});
  }
@@ -36,11 +37,12 @@ assert.equal(result.status,'ok');assert.equal(result.text,'answer');assert.equal
 assert.equal(result.userSource,tab===0?'gpt_text':'muse_paragraph');
 if(tab===1){
  assert.equal(result.userId,'user-2');
+ const rebound=run(false,false,false,'rebound');assert.equal(rebound.status,'ok');assert.equal(rebound.musePriorUserId,'user-1');assert.equal(rebound.museAdjacent,true);assert.equal(rebound.museUnique,true);assert.deepEqual(Array.from(rebound.museUserIds),['user-1','user-2']);
  const grouped=run(false,false,false,'group');
  assert.equal(grouped.status,'ok');assert.equal(grouped.text,'answer\n\n[成果物カード 1件（ファイル未転送）]');
  assert.equal(grouped.id,'muse-turn:turn-2');assert.equal(grouped.userId,'user-2');assert.equal(grouped.artifactCount,1);assert.equal(grouped.groupItems,2);
  const file=run(false,false,false,'file-only');assert.equal(file.status,'ok');assert.equal(file.text,'[成果物カード 1件（ファイル未転送）]');
- const busy=run(false,false,false,'busy');assert.equal(busy.status,'generating');assert.equal(busy.progressChars,6);assert.equal(busy.text,undefined);
+ const busy=run(false,false,false,'busy');assert.equal(busy.status,'generating');assert.equal(busy.progressChars,undefined);assert.equal(busy.text,undefined);
 }
 assert.equal(run(true).user,'');
 if(tab===0){
@@ -49,7 +51,7 @@ if(tab===0){
  assert.equal(run(false,false,false,'alternatives').status,'response_ambiguous');
  assert.equal(run(false,false,false,'fallback').text,'answer');
  assert.equal(run(false,false,false,'no-body').status,'response_missing');
- const busy=run(false,false,false,'busy');assert.equal(busy.status,'generating');assert.equal(busy.progressChars,6);assert.equal(busy.text,undefined);
- const partial=run(false,false,false,'partial');assert.equal(partial.status,'turn_not_complete');assert.equal(partial.progressChars,6);assert.equal(partial.text,undefined);
+ const busy=run(false,false,false,'busy');assert.equal(busy.status,'generating');assert.equal(busy.progressChars,undefined);assert.equal(busy.text,undefined);
+ const partial=run(false,false,false,'partial');assert.equal(partial.status,'turn_not_complete');assert.equal(partial.progressChars,undefined);assert.equal(partial.text,undefined);
 }
 console.log('PASS auto prompt fixture',tab);

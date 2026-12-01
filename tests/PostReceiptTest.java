@@ -16,6 +16,16 @@ public final class PostReceiptTest {
   eq(PostReceipt.first("first","first"),true);
   eq(PostReceipt.first("first","other"),false);
   eq(PostReceipt.first("",""),false);
-  System.out.println("PASS post identity confirmation");
+  String longBody="長文\n".repeat(12000);
+  eq(PostReceipt.museReplacement("old","temp","final",longBody,longBody,"old",true,true,false),true);
+  eq(PostReceipt.museReplacement("old","temp","old",longBody,longBody,"old",true,true,false),false);
+  eq(PostReceipt.museReplacement("old","temp","final",longBody,longBody+"x","old",true,true,false),false);
+  eq(PostReceipt.museReplacement("old","temp","final",longBody,longBody,"other",true,true,false),false);
+  eq(PostReceipt.museReplacement("old","temp","final",longBody,longBody,"old",true,true,true),false);
+  eq(PostReceipt.museReplacement("old","temp","final",longBody,longBody,"old",false,true,false),false);
+  eq(PostReceipt.museReplacement("old","temp","final",longBody,longBody,"old",true,false,false),false);
+  eq(PostReceipt.museFirstReplacement("temp","final",longBody,longBody,1,true,true,false),true);
+  eq(PostReceipt.museFirstReplacement("temp","final",longBody,longBody,2,true,true,false),false);
+  System.out.println("PASS post identity confirmation and guarded Muse replacement");
  }
 }

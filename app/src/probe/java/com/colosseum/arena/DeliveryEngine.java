@@ -75,6 +75,20 @@ final class DeliveryEngine {
    r.put("post",post);ArenaHistory.post(a,key,to);
   }
  }
+ // Rebind only a verified Muse receipt, in the same ledger write as completion.
+ // A retry after a crash between history and checkpoint writes is idempotent.
+ static void rebindMuse(JSONArray a,List<String> keys,String provisional,String formal)throws JSONException{
+  if(keys.isEmpty()||provisional.isEmpty()||formal.isEmpty()||provisional.equals(formal))throw new JSONException("invalid replacement");
+  for(String key:keys){JSONObject e=ArenaHistory.find(a,key);JSONObject r=e==null?null:record(e,1);
+   if(r==null)throw new JSONException("request missing");
+   boolean pending=POSTED.equals(r.optString("state"))&&provisional.equals(r.optString("post"))&&r.optString("reply").isEmpty()&&r.optString("postInitial").isEmpty();
+   boolean replay=COMPLETE.equals(r.optString("state"))&&formal.equals(r.optString("post"))&&provisional.equals(r.optString("postInitial"));
+   if(!pending&&!replay)throw new JSONException("receipt replacement refused");
+  }
+  for(String key:keys){JSONObject r=record(ArenaHistory.find(a,key),1);
+   if(POSTED.equals(r.optString("state")))r.put("postInitial",provisional).put("post",formal);
+  }
+ }
  static void complete(JSONArray a,List<String> keys,int to,String post,JSONObject reply)throws JSONException{
   if(keys.isEmpty()||reply==null||reply.optString("id").isEmpty())throw new JSONException("reply missing");
   String replyId=reply.optString("id");JSONArray refs=new JSONArray();
@@ -102,6 +116,7 @@ final class DeliveryEngine {
    b.append("\nREQUEST ").append(r.optString("id")).append(" / ").append(MentionRouting.name(to)).append(" / ").append(r.optString("state"));
    if(!r.optString("group").isEmpty())b.append(" / group=").append(r.optString("group"));
    if(!r.optString("post").isEmpty())b.append(" / post=").append(r.optString("post"));
+   if(!r.optString("postInitial").isEmpty())b.append(" / provisionalPost=").append(r.optString("postInitial"));
    if(!r.optString("reply").isEmpty())b.append(" / reply=").append(r.optString("reply"));
   }
   return b.toString();
