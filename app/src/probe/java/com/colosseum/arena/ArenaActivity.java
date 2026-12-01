@@ -80,12 +80,10 @@ public final class ArenaActivity extends Activity {
   android.content.ClipboardManager c=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
   ClipData d=c.getPrimaryClip();if(d==null||d.getItemCount()==0)return;
   CharSequence s=d.getItemAt(0).getText();if(s==null)return;
-  if(s.length()>16000){Toast.makeText(this,"16000文字以内",Toast.LENGTH_SHORT).show();return;}
   draft.setText(s);draft.setSelection(draft.length());
  }
  private void record(){
   String body=draft.getText().toString().trim();if(body.isEmpty())return;
-  if(body.length()>16000){Toast.makeText(this,"16000文字以内",Toast.LENGTH_SHORT).show();return;}
   try{
    JSONArray a=rooms.get(room);a.put(new JSONObject().put("author",AUTHORS[authors.getSelectedItemPosition()]).put("body",body).put("time",System.currentTimeMillis()));
    while(a.length()>200)a.remove(0);persist();draft.setText("");render();
