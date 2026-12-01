@@ -28,15 +28,44 @@ final class MentionRouting {
  }
  static int shared(JSONObject e){int a=author(e.optString("author"));return e.optInt("shared")|e.optInt("posted")|(a<0?0:1<<a);}
  static void plan(JSONObject e,int mask)throws JSONException{
-  if(e==null||author(e.optString("author"))<0||e.optBoolean("routePlanned"))return;
+  if(e==null||author(e.optString("author"))<0||e.optBoolean("routePlanned")||closed(e))return;
   e.put("routePlanned",true).put("route",targets(e.optString("body"),mask,author(e.optString("author"))));
+ }
+ // A delivery request has a lifecycle independent of the conversation ledger.
+ static boolean closed(JSONObject e){return e.optBoolean("routeClosed");}
+ static int pendingMask(JSONObject e,int mask){return closed(e)?0:e.optInt("route")&mask&~e.optInt("posted")&~e.optInt("routeCancelled");}
+ static boolean cancelled(JSONObject e,int to){return closed(e)||(e.optInt("routeCancelled")&(1<<to))!=0;}
+ // Called only for an explicitly new run, never for ordinary resume.
+ // Preserve actual receipts and shared context; never pretend an uncertain post succeeded.
+ static int abandonPrevious(JSONArray a)throws JSONException{
+  int count=0;
+  for(int i=0;i<a.length();i++){
+   JSONObject e=a.optJSONObject(i);if(e==null)continue;
+   int outstanding=(e.optInt("route")|e.optInt("targets"))&~e.optInt("posted")&~e.optInt("routeCancelled");
+   if(outstanding!=0){e.put("routeCancelled",e.optInt("routeCancelled")|outstanding);count+=Integer.bitCount(outstanding);}
+   if(author(e.optString("author"))>=0)e.put("routeClosed",true);
+  }
+  return count;
+ }
+ // A boundary has no active click/dispatch/wait to recover. Older versions could
+ // leave an attempted, stopped route here after replacing a checkpoint.
+ // Retire only those uncertain attempted destinations, not untouched recipients.
+ static int retireStaleAttempts(JSONArray a)throws JSONException{
+  int count=0;
+  for(int i=0;i<a.length();i++){
+   JSONObject e=a.optJSONObject(i);
+   if(e==null||closed(e)||author(e.optString("author"))<0||!e.optBoolean("stopped"))continue;
+   int uncertain=e.optInt("targets")&~e.optInt("posted")&~e.optInt("routeCancelled");
+   if(uncertain!=0){e.put("routeCancelled",e.optInt("routeCancelled")|uncertain);count+=Integer.bitCount(uncertain);}
+  }
+  return count;
  }
  static final class Job{final JSONObject event;final int to;Job(JSONObject e,int t){event=e;to=t;}}
  static Job pending(JSONArray a,int mask){
   for(int i=0;i<a.length();i++){
    JSONObject e=a.optJSONObject(i);if(e==null)continue;int from=author(e.optString("author"));
    if(from<0||!Participants.has(mask,from))continue;
-   int pending=e.optInt("route")&mask&~e.optInt("posted")&~(1<<from);
+   int pending=pendingMask(e,mask)&~(1<<from);
    int t=from;for(int j=0;j<Integer.bitCount(mask);j++){t=Participants.next(mask,t);if((pending&(1<<t))!=0)return new Job(e,t);}
   }return null;
  }
