@@ -1233,7 +1233,7 @@ public final class BrowserActivity extends Activity {
     if("wait".equals(phase)){deadline=android.os.SystemClock.elapsedRealtime()+180000L;select(who);checkPostedThenReply();return;}
    }
    if(queue.pending()){atBoundary=true;advance();return;}
-   baseline(Participants.next(mask,first));}
+   baseline(first);}
   void resumeSource(long until){
    if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("再開元回答確認タイムアウト");return;}
    eval(who,RelayScripts.autoRead(who),r->{
@@ -1269,8 +1269,7 @@ public final class BrowserActivity extends Activity {
     if(result==BaselineCheck.Result.BLOCKED||result==BaselineCheck.Result.EXHAUSTED){stopLive("基準取得失敗 "+NAMES[tab]+" "+state+" / "+r.optString("reason"));return;}
     if(result==BaselineCheck.Result.WAIT){String phase=NAMES[tab]+" 基準・回答待ち ("+state+(r.optString("reason").isEmpty()?"":"/"+r.optString("reason"))+")";autoStatus.setText("AUTO: "+phase+" / "+progress());LiveRelayService.update(phase);refreshArena();later(()->readBaseline(tab,gate,until),2000);return;}
     lastId[tab]=r.optString("id");lastUserId[tab]=r.optString("userId");seen.add(tab+":"+lastId[tab]);
-    if(tab!=first){baseline(Participants.next(mask,tab));return;}
-    who=first;stableId="";stableText="";stable=0;deadline=android.os.SystemClock.elapsedRealtime()+180000L;waitReply(true);
+    who=tab;stableId="";stableText="";stable=0;deadline=android.os.SystemClock.elapsedRealtime()+180000L;waitReply(true);
    });
   }
   boolean candidate(JSONObject r){String text=r.optString("text");return "ok".equals(r.optString("status"))&&"candidate".equals(r.optString("kind"))&&!r.optString("id").isEmpty()&&!text.trim().isEmpty()&&text.length()<=16000;}
@@ -1291,7 +1290,9 @@ public final class BrowserActivity extends Activity {
      // For subsequent turns require the visible preceding user text to match the sent draft.
      String prompt=r.optString("user"),userId=r.optString("userId");
      boolean samePrompt=canonical(prompt).equals(canonical(body))&&!prompt.trim().isEmpty();
-     boolean staleUser=who!=0&&(userId.isEmpty()||userId.equals(lastUserId[who]));
+     boolean staleUser=who==0||who==1
+       ?userId.isEmpty()||(!beforePost.isEmpty()&&userId.equals(beforePost))
+       :userId.isEmpty()||userId.equals(lastUserId[who]);
      if(!initial&&(!samePrompt||staleUser)){
       stable=0;stableId="";stableText="";mismatch++;
       logRelay("AUTO 照合待ち "+NAMES[who]+" / "+mismatch+"/5 / expected="+body.length()+" actual="+prompt.length()+" normalized="+canonical(body).length()+":"+canonical(prompt).length()+" source="+r.optString("userSource")+" bubbles="+r.optInt("userCount",-1)+" parts="+r.optInt("userParts",-1)+" staleUser="+staleUser);
@@ -1311,7 +1312,7 @@ public final class BrowserActivity extends Activity {
        if(prior!=null&&(prior.optInt("posted")&(1<<to))!=0){
         initialScan|=1<<who;
         if((initialScan&(1<<to))!=0){stopLive("全AIの最新回答は中継済み・新規発言待ち");return;}
-        who=to;stable=0;stableId="";stableText="";select(who);later(()->waitReply(true),400);return;
+        baseline(to);return;
        }
        if(prior!=null&&(prior.optInt("targets")&(1<<to))!=0&&prior.optBoolean("stopped")){stopLive("以前の中継結果未確認・自動再送なし");return;}
       }
@@ -1356,8 +1357,29 @@ public final class BrowserActivity extends Activity {
   void fill(int to){
    phase="dispatch";dispatchTo=to;if(!persist())return;
    update(dispatchAuthor+" → "+NAMES[to]+" 入力");select(to);
-   // A YOU-started run has no global baseline. Initialize only the next actual recipient.
-   later(()->{if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),android.os.SystemClock.elapsedRealtime()+180000L);else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));},400);
+   // GPT and Muse can send without extracting the recipient's old answer.
+   // Require a stable actual user-post marker instead. Other providers retain their existing gate.
+   later(()->{
+    if(to==0||to==1){checkPostDestination(to,"",0,android.os.SystemClock.elapsedRealtime()+180000L);return;}
+    if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),android.os.SystemClock.elapsedRealtime()+180000L);
+    else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));
+   },400);
+  }
+  void checkPostDestination(int to,String previous,int stableCount,long until){
+   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("宛先投稿ID確認タイムアウト "+NAMES[to]);return;}
+   eval(to,RelayScripts.destination(to),r->{
+    String state=r.optString("status"),marker=r.optString("marker");
+    if(!"ready".equals(state)||marker.isEmpty()){
+     update(NAMES[to]+" 宛先投稿ID確認中 ("+state+")");later(()->checkPostDestination(to,"",0,until),1000);return;
+    }
+    String expected=restoredRun&&!beforePost.isEmpty()?beforePost:lastUserId[to];
+    if(!expected.isEmpty()&&!expected.equals(marker)){stopLive("宛先投稿が変化 "+NAMES[to]+"・自動再送なし");return;}
+    int count=marker.equals(previous)?stableCount+1:1;
+    if(count<2){later(()->checkPostDestination(to,marker,count,until),400);return;}
+    beforePost=marker;lastUserId[to]=marker;
+    logRelay("AUTO 宛先投稿ID確認 "+NAMES[to]+" / ready");
+    prepareDestinationDraft(to);
+   });
   }
   void recipientBaseline(int to,BaselineCheck gate,long until){
    if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("宛先基準タイムアウト "+NAMES[to]);return;}
@@ -1382,7 +1404,12 @@ public final class BrowserActivity extends Activity {
     eval(to,RelayScripts.posted(to),posted->{
      String marker=posted.optString("marker");
      if(restoredRun&&!beforePost.isEmpty()&&!beforePost.equals(marker)){stopLive("宛先投稿が変化・自動再送なし");return;}
-     beforePost=marker;if(!persist())return;
+     beforePost=marker;prepareDestinationDraft(to);
+    });
+   });
+  }
+  void prepareDestinationDraft(int to){
+     if(!persist())return;
      if(restoredRun){
       eval(to,RelayScripts.sendPrepared(to,body,false),prepared->{
        String stateNow=prepared.optString("status");
@@ -1392,8 +1419,6 @@ public final class BrowserActivity extends Activity {
       });return;
      }
      writeDraft(to);
-    });
-   });
   }
   void writeDraft(int to){
     eval(to,RelayScripts.write(to,body,false),r->{
