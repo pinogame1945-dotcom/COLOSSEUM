@@ -62,6 +62,16 @@ final class DeliveryEngine {
   for(String key:j.keys){JSONObject e=ArenaHistory.find(a,key);if(!pending(e,j.to))throw new JSONException("request not queued");}
   for(String key:j.keys){JSONObject e=ArenaHistory.find(a,key);ArenaHistory.target(a,key,j.to);record(e,j.to).put("state",DISPATCH).put("group",j.request());}
  }
+ // Only a delivery whose entire batch is still in dispatch, with no
+ // recorded post or reply, can adopt a new pre-click destination marker.
+ static boolean unsent(JSONArray a,List<String> keys,int to){
+  if(keys.isEmpty())return false;
+  for(String key:keys){
+   JSONObject event=ArenaHistory.find(a,key),r=event==null?null:record(event,to);
+   if(r==null||!DISPATCH.equals(r.optString("state"))||!r.optString("post").isEmpty()||!r.optString("reply").isEmpty()||(event.optInt("posted")&(1<<to))!=0||MentionRouting.cancelled(event,to))return false;
+  }
+  return true;
+ }
  static void waiting(JSONArray a,List<String> keys,int to)throws JSONException{
   for(String key:keys){JSONObject e=ArenaHistory.find(a,key);JSONObject r=e==null?null:record(e,to);if(r==null)throw new JSONException("request missing");
    String s=r.optString("state");if(DISPATCH.equals(s))r.put("state",WAIT);else if(!WAIT.equals(s)&&!POSTED.equals(s)&&!COMPLETE.equals(s))throw new JSONException("request state");}

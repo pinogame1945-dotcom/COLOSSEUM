@@ -1550,9 +1550,15 @@ public final class BrowserActivity extends Activity {
       later(()->checkPostDestination(to,"",0,watch),1000);return;
      }
     String expected=restoredRun&&!beforePost.isEmpty()?beforePost:lastUserId[to];
-    if(!expected.isEmpty()&&!expected.equals(marker)){stopLive("宛先投稿が変化 "+NAMES[to]+"・自動再送なし");return;}
     int count=marker.equals(previous)?stableCount+1:1;
     if(count<2){later(()->checkPostDestination(to,marker,count,watch),400);return;}
+    if(!expected.isEmpty()&&!expected.equals(marker)){
+     JSONArray ledger=history(pair);
+     if(!"dispatch".equals(phase)||dispatchTo!=to||receiptDone||!confirmedPost.isEmpty()||!DeliveryEngine.unsent(ledger,requestKeys,to)){
+      stopLive("宛先投稿が変化 "+NAMES[to]+"・送信状態未確認・自動再送なし");return;
+     }
+     logRelay("AUTO 宛先投稿ID更新 "+NAMES[to]+" / "+expected+" -> "+marker+" / 未送信");
+    }
     beforePost=marker;lastUserId[to]=marker;
     logRelay("AUTO 宛先投稿ID確認 "+NAMES[to]+" / ready");
     prepareDestinationDraft(to);

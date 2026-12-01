@@ -55,6 +55,28 @@ public final class DeliveryEngineTest {
   DeliveryEngine.rebindMuse(v,remap.keys,"temporary","formal");
   DeliveryEngine.complete(v,remap.keys,1,"formal",result);
   rejected=false;try{DeliveryEngine.rebindMuse(v,remap.keys,"formal","different");}catch(JSONException e){rejected=true;}yes(rejected);
-  System.out.println("PASS delivery IDs, batch ordering, grouped replies, recovery, cancellation and Muse rebind");
+  JSONArray z=new JSONArray();
+  JSONObject x=msg(z,"x","Claude","answer A"),y=msg(z,"y","モガドール","answer B");
+  DeliveryEngine.Job batch=DeliveryEngine.fallback(x,0);
+  DeliveryEngine.ensure(y,0);batch.keys.add("y");
+  yes(!DeliveryEngine.unsent(z,batch.keys,0));
+  DeliveryEngine.begin(z,batch);
+  yes(DeliveryEngine.unsent(z,batch.keys,0));
+  ArenaHistory.stop(z,"x");yes(DeliveryEngine.unsent(z,batch.keys,0));
+  yes(!DeliveryEngine.unsent(z,List.of(),0));
+  yes(!DeliveryEngine.unsent(z,List.of("missing"),0));
+  DeliveryEngine.record(y,0).put("post","unexpected");
+  yes(!DeliveryEngine.unsent(z,batch.keys,0));
+  DeliveryEngine.record(y,0).put("post","");
+  DeliveryEngine.record(y,0).put("state",DeliveryEngine.CANCELLED);
+  yes(!DeliveryEngine.unsent(z,batch.keys,0));
+  DeliveryEngine.record(y,0).put("state",DeliveryEngine.DISPATCH);
+  DeliveryEngine.waiting(z,batch.keys,0);
+  yes(!DeliveryEngine.unsent(z,batch.keys,0));
+  DeliveryEngine.posted(z,batch.keys,0,"post-new");
+  yes(!DeliveryEngine.unsent(z,batch.keys,0));
+  DeliveryEngine.complete(z,batch.keys,0,"post-new",msg(z,"new-reply","ChatGPT","done"));
+  yes(!DeliveryEngine.unsent(z,batch.keys,0));
+  System.out.println("PASS delivery IDs, batch ordering, grouped replies, recovery, cancellation, Muse rebind and unsent rebase gate");
  }
 }
