@@ -199,6 +199,53 @@ final class RelayScripts {
  }
  static String read(int tab,boolean selectedOnly){if(tab==5)return ClaudeScripts.read();if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
  static String autoRead(int tab){if(tab==5)return ClaudeScripts.read();if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
+ /** Read-only diagnostics. Never authorizes a response. */
+ static String museBackgroundProbe(){
+  return prelude(1)+"""
+   const raw=(root,selector)=>Array.from(root.querySelectorAll(selector));
+   const key=e=>String(e||'').slice(0,160);
+   const rowsSelector='[data-message-item][data-message-role]';
+   const bodySelector='[data-hatch-assistant-message-body]';
+   const flagSelector='[data-hatch-markdown-streaming="true"],[aria-busy="true"]';
+   const summarize=(logs,query)=>{
+    const d={logs:logs.length,turns:-1,lastRole:'unknown',answerId:'',userId:'',chars:0,renderedChars:0,bodies:0,busy:0,streaming:0,artifacts:0,order:'unknown'};
+    if(logs.length!==1)return d;
+    const log=logs[0],rows=query(log,rowsSelector);
+    d.order=getComputedStyle(log).flexDirection||'unknown';d.turns=rows.length;
+    if(!rows.length)return d;
+    const last=rows[rows.length-1],role=e=>e.getAttribute('data-message-role');
+    d.lastRole=role(last)||'unknown';
+    if(d.lastRole!=='assistant'){
+     if(d.lastRole==='user')d.userId=key(last.getAttribute('data-message-id'));
+     return d;
+    }
+    const turnId=last.getAttribute('data-message-turn-id')||'';
+    const group=[last];
+    if(turnId)for(let i=rows.length-2;i>=0;i--){
+     if(role(rows[i])!=='assistant'||rows[i].getAttribute('data-message-turn-id')!==turnId)break;
+     group.unshift(rows[i]);
+    }
+    d.answerId=key(turnId?'muse-turn:'+turnId:last.getAttribute('data-message-id'));
+    const previous=rows.slice(0,rows.length-group.length).reverse().find(e=>role(e)==='user');
+    d.userId=key(previous?.getAttribute('data-message-id'));
+    const bodies=[...new Set(group.flatMap(e=>query(e,bodySelector)))];
+    d.bodies=bodies.length;
+    d.chars=norm(bodies.map(e=>e.textContent||'').join('\\n\\n')).length;
+    d.renderedChars=norm(bodies.map(e=>e.innerText||'').join('\\n\\n')).length;
+    d.busy=group.filter(e=>e.getAttribute('aria-busy')==='true').length+[...new Set(group.flatMap(e=>query(e,'[aria-busy="true"]')))].length;
+    d.streaming=[...new Set(group.flatMap(e=>query(e,'[data-hatch-markdown-streaming="true"]')))].length;
+    d.blocked=group.some(e=>e.getAttribute('aria-busy')==='true'||query(e,flagSelector).length>0);
+    d.artifacts=[...new Set(group.flatMap(e=>query(e,'[data-testid="hatch-chat-attachment-presentation-file"]')))].length;
+    return d;
+   };
+   const rawScopes=raw(document,'[data-hatch-composer-root]');
+   const rawStops=[...new Set(rawScopes.flatMap(e=>raw(e,'button').filter(stopping)))];
+   return {status:'ok',visibility:document.visibilityState||'unknown',focus:typeof document.hasFocus==='function'&&document.hasFocus(),ready:document.readyState||'unknown',rawScopes:rawScopes.length,visibleScopes:scopeCount,scope:!!scope,rawStops:rawStops.length,visibleStops:scope?list(scope,'button').filter(stopping).length:0,composerBusy:busy(),raw:summarize(raw(document,'[role="log"]'),raw),visible:summarize(list(document,'[role="log"]'),list)};
+  """+"})()";
+ }
+ static String autoReadWithMuseProbe(){
+  return "(()=>{const result="+autoRead(1)+";try{result.museDiag="+museBackgroundProbe()+";}catch(e){result.museDiag={status:'probe_error'};}return result;})()";
+ }
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
   return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+(tab==0?"""
    if(!scope){

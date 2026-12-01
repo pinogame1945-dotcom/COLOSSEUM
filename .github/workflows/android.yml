@@ -105,6 +105,9 @@ jobs:
               done
             done
           done
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 1 false false muse-probe > "$RUNNER_TEMP/relay-js/muse-probe.js"
+          node --check "$RUNNER_TEMP/relay-js/muse-probe.js"
+          node tests/muse-background-probe.cjs "$RUNNER_TEMP/relay-js/muse-probe.js"
           for mode in posted blank restore auto prepared; do
             java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 4 false false "$mode" > "$RUNNER_TEMP/relay-js/deep-$mode.js"
             node --check "$RUNNER_TEMP/relay-js/deep-$mode.js"

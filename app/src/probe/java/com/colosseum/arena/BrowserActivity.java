@@ -792,7 +792,17 @@ public class BrowserActivity extends Activity {
   String text=sb.toString();if(text.isEmpty()){tell("履歴なし");return;}
   new AlertDialog.Builder(this).setTitle("履歴出力").setItems(new String[]{"コピー","テキストファイルに保存"},(d,i)->{if(i==0)copyInspection(text);else{exportText=text;try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"COLOSSEUM-"+System.currentTimeMillis()+".txt"),715);}catch(Exception e){tell("保存画面を開けません");}}}).show();
  }
- private boolean saveHistory(String key,JSONArray a){if(key.isEmpty())return false;boolean saved=getSharedPreferences("live_arena",MODE_PRIVATE).edit().putString(key,a.toString()).commit();if(saved&&arenaOpen&&key.equals(activePair()))renderArena(autoScroll);if(!saved)tell("履歴保存失敗");return saved;}
+ private boolean saveHistory(String key,JSONArray a){return saveHistory(key,a,false);}
+ private boolean saveHistory(String key,JSONArray a,boolean museProbe){
+  if(key.isEmpty())return false;
+  long start=android.os.SystemClock.elapsedRealtime();
+  boolean saved=getSharedPreferences("live_arena",MODE_PRIVATE).edit().putString(key,a.toString()).commit();
+  long stored=android.os.SystemClock.elapsedRealtime();
+  boolean render=saved&&arenaOpen&&key.equals(activePair());
+  if(render)renderArena(autoScroll);
+  if(museProbe)logRelay("MUSE DIAG COMMIT / saved="+saved+" / saveMs="+(stored-start)+" / rendered="+render+" / renderMs="+(android.os.SystemClock.elapsedRealtime()-stored)+" / foreground="+activityForeground);
+  if(!saved)tell("履歴保存失敗");return saved;
+ }
  private void reserveHistory(String key,String id,String author,String body,int mask){if(key.isEmpty())return;JSONArray a=history(key);try{ArenaHistory.reserve(a,id,author,body,mask,System.currentTimeMillis());saveHistory(key,a);}catch(JSONException e){tell("履歴保存失敗");}}
  private void addTarget(String key,String id,int to){if(id.isEmpty())return;JSONArray a=history(key);try{ArenaHistory.target(a,id,to);saveHistory(key,a);}catch(JSONException e){tell("履歴保存失敗");}}
  private void markPosted(String key,String id,int to){if(id.isEmpty())return;JSONArray a=history(key);try{ArenaHistory.post(a,id,to);saveHistory(key,a);}catch(JSONException e){tell("既読保存失敗");}}
@@ -1469,11 +1479,20 @@ public class BrowserActivity extends Activity {
    return who==1&&receiptDone&&priorCount==1&&PostReceipt.museReplacement(beforePost,confirmedPost,marker,body,r.optString("user"),
     r.optString("musePriorUserId"),r.optBoolean("museAdjacent"),r.optBoolean("museUnique"),museIdPresent(r,confirmedPost));
   }
-  void waitReply(boolean initial){
+  void logMuseProbe(JSONObject r,boolean initial){
+    JSONObject d=r.optJSONObject("museDiag");
+    if(d==null){logRelay("MUSE DIAG missing / status="+r.optString("status"));return;}
+    JSONObject raw=d.optJSONObject("raw");
+    boolean fresh=raw!=null&&!raw.optString("answerId").isEmpty()&&!raw.optString("answerId").equals(lastId[1])&&!seen.contains("1:"+raw.optString("answerId"));
+    boolean receipt=raw!=null&&!confirmedPost.isEmpty()&&confirmedPost.equals(raw.optString("userId"));
+    logRelay("MUSE DIAG / foreground="+activityForeground+" / arenaOpen="+arenaOpen+" / viewWindow="+pages[1].getWindowVisibility()+" / viewShown="+pages[1].isShown()+" / status="+r.optString("status")+" / initial="+initial+" / freshRaw="+fresh+" / receiptRaw="+receipt+" / stableBefore="+stable+" / expectedPost="+confirmedPost+" / "+d.toString());
+   }
+   void waitReply(boolean initial){
    if(!valid()||initial&&prioritizeHuman())return;
    if(replyWatch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("回答タイムアウト（状態未確認） "+NAMES[who]);return;}
-   eval(who,RelayScripts.autoRead(who),r->{
+   eval(who,who==1?RelayScripts.autoReadWithMuseProbe():RelayScripts.autoRead(who),r->{
     if(initial&&prioritizeHuman())return;
+    if(who==1)logMuseProbe(r,initial);
     String id=r.optString("id"),text=r.optString("text"),state=r.optString("status");
      long now=android.os.SystemClock.elapsedRealtime();
      replyWatch.observe(now,state);
@@ -1508,7 +1527,7 @@ public class BrowserActivity extends Activity {
        JSONObject previousFlow=flow.snapshot();
        if(!initial||!event.optBoolean("routePlanned")&&!MentionRouting.closed(event))flow.afterReply(event,who,!initial&&"human".equals(dispatchKind));
        else flow.next=Participants.next(mask,who);
-       if(!saveHistory(pair,ledger)){flow.restore(previousFlow);stopLive("回答・配送状態保存失敗");return;}
+       if(!saveHistory(pair,ledger,who==1)){flow.restore(previousFlow);stopLive("回答・配送状態保存失敗");return;}
       }catch(JSONException e){stopLive("回答と依頼の対応保存失敗");return;}
       if(replaced){logRelay("AUTO 投稿ID更新 Muse / "+confirmedPost+" -> "+userId);confirmedPost=userId;}
       lastId[who]=id;lastUserId[who]=userId;seen.add(replyKey);
@@ -1987,8 +2006,8 @@ public class BrowserActivity extends Activity {
   if(request==715&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new java.io.IOException();out.write(exportText.getBytes(java.nio.charset.StandardCharsets.UTF_8));tell("履歴を保存しました");}catch(Exception e){tell("履歴出力失敗");}exportText="";return;}
   if(request==101&&result==RESULT_OK&&data!=null){int tab=data.getIntExtra("tab",-1);if(tab>=0&&tab<2)select(tab);}
  }
- @Override protected void onResume(){super.onResume();if(!initialized)return;activityForeground=true;foregroundSlot=this;handleRequestedRoom();rememberSelectedRoom();if(arenaOpen){checkRoomLoaded();refreshArena();}else if(attachmentSequence==selected&&attachments.valid()&&attachments.handed(selected)&&attachments.image()&&!attachments.chooserPending()){final int tab=selected;final WebView w=current();final String url=w.getUrl();final int ticket=++attachmentTicket;tapHandler.postDelayed(()->pollImagePreview(tab,w,url,ticket,0,0),500);}}
- @Override protected void onPause(){if(!initialized){super.onPause();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("画面離脱");if(directImageRun!=null)directImageRun.fail("画面離脱");activityForeground=false;super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
+ @Override protected void onResume(){super.onResume();if(!initialized)return;activityForeground=true;foregroundSlot=this;if(live!=null)logRelay("MUSE DIAG LIFECYCLE / RESUME");handleRequestedRoom();rememberSelectedRoom();if(arenaOpen){checkRoomLoaded();refreshArena();}else if(attachmentSequence==selected&&attachments.valid()&&attachments.handed(selected)&&attachments.image()&&!attachments.chooserPending()){final int tab=selected;final WebView w=current();final String url=w.getUrl();final int ticket=++attachmentTicket;tapHandler.postDelayed(()->pollImagePreview(tab,w,url,ticket,0,0),500);}}
+ @Override protected void onPause(){if(!initialized){super.onPause();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("画面離脱");if(directImageRun!=null)directImageRun.fail("画面離脱");activityForeground=false;if(live!=null)logRelay("MUSE DIAG LIFECYCLE / PAUSE");super.onPause();cancelTapInspection();if(relaying)stopRelay("画面離脱");if(!clearing)for(int i=0;i<NAMES.length;i++)if(!tabs.get(i).isEmpty()){WebView v=tabs.get(i).get(0);rememberThread(i,v,v.getUrl());}CookieManager.getInstance().flush();}
  @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(initialized)out.putString("arena_room_id",roomId);}
  @Override protected void onDestroy(){if(!initialized){super.onDestroy();return;}if(foregroundSlot==this)foregroundSlot=null;artifactCapture.cancel("Activity終了");resetAttachmentSequence();attachments.clear();activityForeground=false;cancelTapInspection();if(bootstrap!=null)finishBootstrap("Activity終了");restoreProbe=null;stopLive("Activity終了");stopRelay("終了");destroyViews(false);if(flight!=null)flight.close();if(slots[slot()]==this)slots[slot()]=null;updatePeer();super.onDestroy();}
 }
