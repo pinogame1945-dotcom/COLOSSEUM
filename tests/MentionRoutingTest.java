@@ -42,6 +42,35 @@ public final class MentionRoutingTest {
   ArenaHistory.target(a,"c",5);
   d=MentionRouting.delivery(a,"c",5,false,mask);
   yes(!d.body.contains("review"));yes(!d.body.contains("design"));
-  System.out.println("PASS mention routing and per-recipient context ledger");
+  // Reproduction: Claude failed in an earlier run; new GPT asks Muse.
+  JSONArray stale=new JSONArray();
+  JSONObject old=msg("old","ChatGPT","old discussion\n@Claude");stale.put(old);MentionRouting.plan(old,mask);
+  ArenaHistory.target(stale,"old",5);ArenaHistory.stop(stale,"old");
+  JSONObject newer=msg("new","ChatGPT","new discussion\n@モガドール");stale.put(newer);MentionRouting.plan(newer,mask);
+  eq(MentionRouting.pending(stale,mask).to,5);
+  // STOP alone keeps the job; migration at a safe boundary retires only stale attempts.
+  eq(MentionRouting.retireStaleAttempts(stale),1);
+  eq(MentionRouting.retireStaleAttempts(stale),0);
+  eq(MentionRouting.pending(stale,mask).to,1);
+  eq(MentionRouting.pending(stale,mask).event.optString("id"),"new");
+  yes(MentionRouting.cancelled(old,5));eq(old.optInt("posted"),0);eq(MentionRouting.shared(old),1);
+  d=MentionRouting.delivery(stale,"new",1,false,mask);
+  yes(d.body.contains("[ChatGPT]\nold discussion\n@Claude"));yes(d.body.endsWith("[ChatGPT]\nnew discussion\n@モガドール"));
+  // Unattempted recipients of a multi-mention survive ordinary recovery.
+  JSONArray multi=new JSONArray();JSONObject all=msg("all","ChatGPT","work\n@ALL");multi.put(all);MentionRouting.plan(all,mask);
+  ArenaHistory.target(multi,"all",1);ArenaHistory.stop(multi,"all");
+  eq(MentionRouting.retireStaleAttempts(multi),1);eq(MentionRouting.pending(multi,mask).to,5);
+  // Explicit new run closes all old demands, including unplanned old replies.
+  JSONObject unplanned=msg("unplanned","Claude","old reply\n@ChatGPT");multi.put(unplanned);
+  ArenaHistory.reserve(multi,"old-you","YOU","old human request",mask,1);ArenaHistory.post(multi,"old-you",0);
+  eq(MentionRouting.abandonPrevious(multi),3);
+  yes(MentionRouting.pending(multi,mask)==null);eq(multi.length(),3);
+  MentionRouting.plan(unplanned,mask);yes(MentionRouting.closed(unplanned));eq(MentionRouting.pendingMask(unplanned,mask),0);
+  eq(ArenaHistory.find(multi,"old-you").optInt("posted"),1);
+  eq(MentionRouting.abandonPrevious(multi),0);
+  JSONObject fresh=msg("fresh","ChatGPT","new request\n@モガドール");multi.put(fresh);MentionRouting.plan(fresh,mask);
+  eq(MentionRouting.pending(multi,mask).to,1);eq(MentionRouting.pending(multi,mask).event.optString("id"),"fresh");
+  yes(MentionRouting.delivery(multi,"fresh",1,false,mask).body.contains("old human request"));
+  System.out.println("PASS mention routing and per-recipient context ledger + delivery lifecycle");
  }
 }
