@@ -56,7 +56,7 @@ public final class BrowserActivity extends Activity {
  private Spinner arenaTarget;
  private Button arenaPause,arenaStart,arenaSend;
  private boolean arenaOpen=false;
- private String lastAutoOutcome="停止中";
+ private String lastAutoOutcome="停止中";private String shownHumanWait="";
  private JSONArray catalog=new JSONArray();
  private String roomId="",switchingId="";
  private TextView roomTitle;
@@ -570,6 +570,10 @@ public final class BrowserActivity extends Activity {
      if(findPair(key)==null){finishBootstrap("ARENA保存失敗");return;}
      String seedKey="seed:"+java.util.UUID.randomUUID();reserveHistory(key,seedKey,"YOU",initialText,mask);for(int ai:ais)markPosted(key,seedKey,ai);getSharedPreferences("mention_rules_v2",MODE_PRIVATE).edit().putInt(key,mask).commit();
      for(int ai:ais)appendHistory(key,displayName(ai),answers[ai],"初回回答",ai+":"+answerIds[ai]);
+     // Initial ALL delivery is a separate creation transaction. Record its control
+     // requests for the first relay boundary, without queuing ordinary initial mentions.
+     try{JSONArray initialLedger=history(key);for(int ai:ais){JSONObject event=ArenaHistory.find(initialLedger,ai+":"+answerIds[ai]);if(event!=null&&MentionRouting.control(event.optString("body"))!=MentionRouting.NONE)MentionRouting.plan(event,mask);}if(!saveHistory(key,initialLedger)){finishBootstrap("初回メンション保存失敗");return;}}
+     catch(JSONException ex){finishBootstrap("初回メンション保存失敗");return;}
      getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().remove("partial_0").remove("partial_1").remove("partial_3").remove("partial_4").remove("partial_5").remove("partial_mask").apply();
      step(total(),"新規ARENA作成完了");bootstrap=null;clearExecutionShield();handler.removeCallbacksAndMessages(null);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);LiveRelayService.finish(BrowserActivity.this);lastAutoOutcome="新規ARENA作成完了";refreshArena();if(arenaOpen)renderArena(true);tell(lastAutoOutcome);return;
     }
@@ -847,6 +851,12 @@ public final class BrowserActivity extends Activity {
   if(restoreBlocked)msg=lastAutoOutcome;
   if(targetMask!=roomMask){targetMask=roomMask;ArrayList<String> labels=new ArrayList<>();labels.add("ALL");for(int ai:members())labels.add(displayName(ai));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(adapter);}
   if(directImageRun!=null)msg="ファイル一括添付 / "+directImageRun.stage;else if(directBlocked)msg=lastAutoOutcome+" / 公式画面を確認して添付解除";
+  if(live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()){
+   JSONObject checkpoint=relayCheckpoint(key);
+   if("human_wait".equals(checkpoint.optString("phase"))){String wait=key+":"+checkpoint.optString("latestKey");int requester=checkpoint.optInt("humanWaitFrom",-1);
+    if(!wait.equals(shownHumanWait)){shownHumanWait=wait;if(Participants.has(roomMask,requester)&&!attachments.busy())arenaTarget.setSelection(Participants.index(roomMask,requester)+1);}
+   }else shownHumanWait="";
+  }else shownHumanWait="";
   arenaDraft.setEnabled(directImageRun==null);arenaTarget.setEnabled(directImageRun==null);
   arenaState.setText(msg);renderCreation();arenaStart.setEnabled(!attachments.busy()&&live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches());arenaPause.setEnabled(live!=null);
   arenaPause.setText(live!=null&&live.pauseRequested?"RESUME":"PAUSE");
@@ -1414,14 +1424,14 @@ public final class BrowserActivity extends Activity {
    JSONArray controls=history(pair);
    JSONObject end=MentionRouting.pendingControl(controls,mask,MentionRouting.STOP);
    if(end!=null){
-    phase="ended";humanWaitFrom=-1;
+    phase="ended";humanWaitFrom=-1;if(!persist())return;
     try{MentionRouting.consumeControl(end);int retired=MentionRouting.abandonPrevious(controls);if(!saveHistory(pair,controls)){stopLive("@STOP 履歴保存失敗");return;}logRelay("AUTO CONTROL @STOP "+end.optString("author")+" / 旧配送終了 "+retired);}
     catch(JSONException e){stopLive("@STOP 履歴保存失敗");return;}
     stopLive("@STOP "+end.optString("author")+" 議論終了");return;
    }
    JSONObject ask=MentionRouting.pendingControl(controls,mask,MentionRouting.YOU);
    if(ask!=null&&(MentionRouting.controlJob(ask,mask)==null||remaining()==0)){
-    phase="human_wait";humanWaitFrom=MentionRouting.author(ask.optString("author"));
+    phase="human_wait";humanWaitFrom=MentionRouting.author(ask.optString("author"));if(!persist())return;
     try{MentionRouting.consumeControl(ask);if(!saveHistory(pair,controls)){stopLive("@YOU 状態保存失敗");return;}}
     catch(JSONException e){stopLive("@YOU 状態保存失敗");return;}
     logRelay("AUTO CONTROL @YOU "+ask.optString("author")+" / 人間の回答待ち");
