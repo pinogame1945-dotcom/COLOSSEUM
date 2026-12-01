@@ -13,6 +13,7 @@ function setup(value){
 let h=setup(expected);assert.equal(h.run('body').status,'draft_owned');assert.equal(h.run('body').bodyMatch,true);
 h=setup(expected);assert.equal(h.run('planned').status,'draft_unowned');
 h=setup('layout changed');assert.equal(h.run('snapshot').status,'draft_owned');assert.equal(h.run('snapshot').bodyMatch,false);assert.equal(h.run('clear').status,'draft_clear_requested');assert.equal(h.run('snapshot').status,'draft_empty');h.restore();assert.equal(h.run('snapshot').status,'draft_owned');
+h=setup('layout changed');h.run('snapshot');h.run('clear');h.restore();h.edit();assert.equal(h.run('clear').status,'draft_unowned');assert.equal(h.cleared(),1);
 h=setup('different');assert.equal(h.run('clear').status,'draft_unowned');assert.equal(h.cleared(),0);
 h=setup(expected);h.run('body');h.edit();assert.equal(h.run('clear').status,'draft_unowned');assert.equal(h.cleared(),0);
 h=setup(expected);h.attach();assert.equal(h.run('clear').status,'draft_unowned');assert.equal(h.cleared(),0);

@@ -145,6 +145,9 @@ jobs:
             node --check "$RUNNER_TEMP/relay-js/gpt-recover-$mode.js"
           done
           node tests/gpt-recovery-fixture.cjs "$RUNNER_TEMP/relay-js"
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 false true gpt-long-50k > "$RUNNER_TEMP/relay-js/gpt-long-50k.js"
+          node --check "$RUNNER_TEMP/relay-js/gpt-long-50k.js"
+          node tests/gpt-long-50k-fixture.cjs "$RUNNER_TEMP/relay-js/gpt-long-50k.js"
       - name: Test baseline gate (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/baseline-test"

@@ -78,10 +78,13 @@ final class RelayScripts {
     return 'empty='+empty+',br='+breaks+',trailing='+placeholder+',unknown='+Array.from(unknown).slice(0,12).join(',');
    };
    const bindDraft=(token,el)=>{
-    const p={token,el,valid:true,clearing:false};window.__colosseumOwnedDraft=p;
-    const invalidate=()=>{p.valid=false;};
-    el.addEventListener('beforeinput',invalidate,{once:true});
-    el.addEventListener('input',invalidate,{once:true});
+    const previous=window.__colosseumOwnedDraft;
+    if(previous?.invalidate){previous.el.removeEventListener?.('beforeinput',previous.invalidate);previous.el.removeEventListener?.('input',previous.invalidate);}
+    const p={token,el,valid:true,clearing:false,mutating:false,humanEdited:false};window.__colosseumOwnedDraft=p;
+    const invalidate=e=>{if(p.mutating||e?.isTrusted===false)return;p.valid=false;p.humanEdited=true;};
+    p.invalidate=invalidate;
+    el.addEventListener('beforeinput',invalidate);
+    el.addEventListener('input',invalidate);
     return p;
    };
    const inspectDraft=(el,body)=>{
@@ -437,7 +440,7 @@ final class RelayScripts {
    if(!snapshot.raw&&!norm(el.textContent)&&!norm(snapshot.structural))return {status:'draft_empty'};
    const check=inspectDraft(el,body),bodyMatch=check.match!=='none';
    const p=window.__colosseumOwnedDraft;
-   if(!token||!written||p&&p.token===token&&!p.valid&&!p.clearing)return {status:'draft_unowned',reason:'ownership_invalid',...check};
+   if(!token||!written||p&&p.token===token&&(p.humanEdited||!p.valid&&!p.clearing))return {status:'draft_unowned',reason:'ownership_invalid',...check};
    if(p&&p.token!==token&&p.valid)return {status:'draft_unowned',reason:'other_live_draft',...check};
    const snapshotMatch=!!observed&&typeof observed.raw==='string'&&!!observed.raw&&snapshot.raw===observed.raw
      &&(snapshot.structural===null||observed.structural===null||snapshot.structural===observed.structural);
@@ -448,7 +451,8 @@ final class RelayScripts {
    el.focus();
    const range=document.createRange();range.selectNodeContents(el);
    const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-   document.execCommand('delete',false,null);
+   current.mutating=true;
+   try{document.execCommand('delete',false,null);}finally{current.mutating=false;}
    // The next independent polls decide whether the draft stayed empty.
    return {status:'draft_clear_requested',bodyMatch};
    """+"})()";

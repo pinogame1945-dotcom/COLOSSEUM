@@ -3,6 +3,10 @@ public final class RelayScriptsTest{
  public static void main(String[] args){
   int tab=Integer.parseInt(args[0]);boolean write=Boolean.parseBoolean(args[1]);boolean flag=Boolean.parseBoolean(args[2]);
   String body=args.length>4?"段落"+"長文の検証。".repeat(75)+"\n\n"+"次の段落。".repeat(75):"line 1\nline 2";
+  if(args.length>3&&args[3].equals("gpt-long-50k")){
+   StringBuilder huge=new StringBuilder();for(int i=0;i<100;i++){if(i>0)huge.append("\n\n");huge.append("段落").append(i).append(" ").append("長文の検証。".repeat(85));}
+   System.out.println(RelayScripts.sendPrepared(0,huge.toString(),true));return;
+  }
   if(args.length>3&&args[3].startsWith("gpt-recover-")){
    String mode=args[3];System.out.println(RelayScripts.recoverDraft("test-token",body,mode.equals("gpt-recover-snapshot")||mode.equals("gpt-recover-clear")?"{\"raw\":\"layout changed\",\"structural\":null}":"null",!mode.equals("gpt-recover-planned"),mode.equals("gpt-recover-clear")));return;
   }
