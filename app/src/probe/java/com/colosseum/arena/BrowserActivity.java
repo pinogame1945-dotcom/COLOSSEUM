@@ -1216,7 +1216,7 @@ public final class BrowserActivity extends Activity {
   String latest="",latestKey="",dispatchAuthor="",humanKey="",receiptKey="",contextKey="",beforePost="",confirmedPost=""; boolean receiptDone=false;
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
   final String[] lastId={"","","","","",""},lastUserId={"","","","","",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
-  int sent=0,who,dispatchTo=-1,initialScan=0;String body="",stableId="",stableText="",phase="initial";int stable=0,mismatch=0;
+  int sent=0,who,dispatchTo=-1,initialScan=0;String body="",stableId="",stableText="",stableUser="",phase="initial";int stable=0,mismatch=0;
   boolean restoredRun=false;
   long deadline=0;boolean started=false;
   LiveRelay(WebView[] p,String[] u,int f,String k,int max,int m){pages=p;urls=u;first=f;who=f;pair=k;limit=max;mask=m;}
@@ -1323,7 +1323,7 @@ public final class BrowserActivity extends Activity {
     String id=r.optString("id"),text=r.optString("text"),state=r.optString("status");
     boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
     if(candidate(r)&&fresh){
-     // For subsequent turns require the visible preceding user text to match the sent draft.
+     // For subsequent turns verify the preceding user message identity.
       String userId=r.optString("userId");
       // The preceding user message must be new and belong to this delivery.
       // Rendered text is deliberately not compared to the input draft.
@@ -1334,7 +1334,7 @@ public final class BrowserActivity extends Activity {
        later(()->waitReply(initial),2000);return;
       }
      mismatch=0;
-     if(id.equals(stableId)&&text.equals(stableText))stable++;else{stableId=id;stableText=text;stable=1;}
+     if(id.equals(stableId)&&text.equals(stableText)&&userId.equals(stableUser))stable++;else{stableId=id;stableText=text;stableUser=userId;stable=1;}
      if(stable>=3){
       if(!initial){if(!bindReceipt(userId))return;}
       lastId[who]=id;lastUserId[who]=r.optString("userId");seen.add(who+":"+id);logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
