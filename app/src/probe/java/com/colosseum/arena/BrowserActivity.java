@@ -545,7 +545,7 @@ public final class BrowserActivity extends Activity {
    eval(t,RelayScripts.sendPrepared(t,seed,true),clicked->{if(!"sent_click".equals(clicked.optString("status"))){finishBootstrap("初回送信状態不明 "+clicked.optString("status"));return;}logRelay("NEW 初回送信 "+displayName(t));step(ais.length+2*index(t)+1,displayName(t)+" 投稿・回答確認中");deadline=android.os.SystemClock.elapsedRealtime()+180000L;later(()->confirm(t),1000);});
   });}
   boolean freshUrl(int t,String u){return ThreadLocation.createdRoute(t,u)&&!u.equals(previous[t])&&!knownThread(t,u);}
-  boolean seedMatches(String user){return !user.isEmpty()&&user.replaceAll("[\\p{Z}\\s]+"," ").trim().equals(seed.replaceAll("[\\p{Z}\\s]+"," ").trim());}
+  boolean seedMatches(int tab,JSONObject actual){return PromptMatch.matches(tab,actual,seed);}
   void keepPartial(int t,String u){
    if(!freshUrl(t,u))return;
    getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().putString("partial_"+t,u).apply();
@@ -554,12 +554,12 @@ public final class BrowserActivity extends Activity {
   void confirm(int t){
    if(!active())return;
    if(android.os.SystemClock.elapsedRealtime()>deadline){finishBootstrap(displayName(t)+" 初回回答・固有URL確認タイムアウト");return;}
-   if(!posted[t])eval(t,RelayScripts.posted(t),p->{String u=currentSafe(t);if("posted".equals(p.optString("status"))&&!p.optString("marker").isEmpty()&&seedMatches(p.optString("user"))&&freshUrl(t,u))keepPartial(t,u);confirmAnswer(t);});
+   if(!posted[t])eval(t,RelayScripts.posted(t),p->{String u=currentSafe(t);if("posted".equals(p.optString("status"))&&!p.optString("marker").isEmpty()&&seedMatches(t,p)&&freshUrl(t,u))keepPartial(t,u);confirmAnswer(t);});
    else confirmAnswer(t);
   }
   void confirmAnswer(int t){
    eval(t,RelayScripts.autoRead(t),r->{String u=currentSafe(t);
-    if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&r.optString("text").length()<=16000&&seedMatches(r.optString("user"))){
+    if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&r.optString("text").length()<=16000&&seedMatches(t,r)){
      keepPartial(t,u);String id=r.optString("id"),text=r.optString("text");if(t==3||t==4||t==5){if(id.equals(sampleId[t])&&text.equals(sampleText[t]))answerStable[t]++;else{sampleId[t]=id;sampleText[t]=text;answerStable[t]=1;}if(answerStable[t]<3){later(()->confirm(t),2000);return;}}created[t]=u;answers[t]=r.optString("text");answerIds[t]=r.optString("id");logRelay("NEW 固有URL・初回回答確認 "+displayName(t));
      int pos=index(t);if(pos+1<ais.length){int next=ais[pos+1];step(ais.length+2*(pos+1),displayName(next)+" 初回発言を準備中");sendSeed(next);return;}
      step(total()-1,"ARENA・履歴を保存中");
@@ -869,7 +869,7 @@ public final class BrowserActivity extends Activity {
    text.setTextIsSelectable(true);card.addView(text);
    int targets=e.optInt("targets",0),posted=e.optInt("posted",0);int shared=MentionRouting.shared(e)&roomMask;int pending=e.optInt("route")&~posted&roomMask;
    TextView known=label("共有済み "+Integer.bitCount(shared)+"/"+members().length+(pending!=0?" / メンション待ち "+Integer.bitCount(pending):""),11);known.setTextColor(0xffa0aabd);card.addView(known);
-   if(targets==0&&!human){TextView waiting=label("未中継",11);waiting.setTextColor(0xffa0aabd);card.addView(waiting);}
+   if(targets==0&&!human){int author= MentionRouting.author(e.optString("author"));int others=shared&~(author<0?0:1<<author);TextView waiting=label(others!=0?"文脈共有済み":pending!=0?"メンション配送待ち":"未共有（発言待ち）",11);waiting.setTextColor(0xffa0aabd);card.addView(waiting);}
    if(targets!=0){TextView receipt=label("既読 "+Integer.bitCount(posted&targets)+(e.optBoolean("stopped")?" / 停止・未確認あり":""),11);receipt.setTextColor(0xffb4d2c3);card.addView(receipt);receipt.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("投稿確認").setMessage(ArenaHistory.detail(targets,posted)).setPositiveButton("閉じる",null).show());}
   }
   if(scrollEnd)arenaScroll.post(()->arenaScroll.fullScroll(View.FOCUS_DOWN));else arenaScroll.post(()->arenaScroll.scrollTo(0,oldY));
@@ -1316,20 +1316,20 @@ public final class BrowserActivity extends Activity {
     if(candidate(r)&&fresh){
      // For subsequent turns require the visible preceding user text to match the sent draft.
      String prompt=r.optString("user"),userId=r.optString("userId");
-     boolean samePrompt=canonical(prompt).equals(canonical(body))&&!prompt.trim().isEmpty();
+     String promptSource=PromptMatch.source(who,r,body);boolean samePrompt=!promptSource.isEmpty();
      boolean staleUser=who==0||who==1||who==5
        ?userId.isEmpty()||(!beforePost.isEmpty()&&userId.equals(beforePost))
        :userId.isEmpty()||userId.equals(lastUserId[who]);
      if(!initial&&(!samePrompt||staleUser)){
       stable=0;stableId="";stableText="";mismatch++;
-      logRelay("AUTO 照合待ち "+NAMES[who]+" / "+mismatch+"/5 / expected="+body.length()+" actual="+prompt.length()+" normalized="+canonical(body).length()+":"+canonical(prompt).length()+" source="+r.optString("userSource")+" bubbles="+r.optInt("userCount",-1)+" parts="+r.optInt("userParts",-1)+" staleUser="+staleUser);
+      logRelay("AUTO 照合待ち "+NAMES[who]+" / "+mismatch+"/5 / expected="+body.length()+" actual="+prompt.length()+" normalized="+canonical(body).length()+":"+canonical(prompt).length()+" source="+r.optString("userSource")+" bubbles="+r.optInt("userCount",-1)+" parts="+r.optInt("userParts",-1)+" staleUser="+staleUser+PromptMatch.diagnostics(who,r,body));
       if(mismatch>=5){stopLive("直前の送信内容を確認できない "+NAMES[who]);return;}
       later(()->waitReply(initial),2000);return;
      }
      mismatch=0;
      if(id.equals(stableId)&&text.equals(stableText))stable++;else{stableId=id;stableText=text;stable=1;}
      if(stable>=3){
-      if(!initial){confirmReceipt();if(!active())return;}
+      if(!initial){if(who==5)logRelay("AUTO Claude 照合一致 "+promptSource);confirmReceipt();if(!active())return;}
       lastId[who]=id;lastUserId[who]=r.optString("userId");seen.add(who+":"+id);logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
       latestKey=who+":"+id;appendHistory(pair,displayName(who),text,"回答確認",latestKey);
       latest=text;
@@ -1363,7 +1363,7 @@ public final class BrowserActivity extends Activity {
    if(teachRules){android.content.SharedPreferences prefs=getSharedPreferences("mention_rules_v1",MODE_PRIVATE);if(!prefs.edit().putInt(pair,prefs.getInt(pair,0)|(1<<who)).commit()){stopLive("通信規約保存失敗");return;}}
    receiptDone=true;logRelay("AUTO 投稿確認 "+NAMES[who]);persist();
   }
-  void checkPostedThenReply(){if(receiptDone){waitReply(false);return;}eval(who,RelayScripts.posted(who),p->{String marker=p.optString("marker");if("posted".equals(p.optString("status"))&&!beforePost.isEmpty()&&!marker.isEmpty()&&!marker.equals(beforePost)&&canonical(p.optString("user")).equals(canonical(body))){confirmReceipt();update(NAMES[who]+" 回答生成中");}waitReply(false);});}
+  void checkPostedThenReply(){if(receiptDone){waitReply(false);return;}eval(who,RelayScripts.posted(who),p->{String marker=p.optString("marker");if("posted".equals(p.optString("status"))&&!beforePost.isEmpty()&&!marker.isEmpty()&&!marker.equals(beforePost)&&PromptMatch.matches(who,p,body)){if(who==5)logRelay("AUTO Claude 投稿照合一致 "+PromptMatch.source(who,p,body));confirmReceipt();update(NAMES[who]+" 回答生成中");}waitReply(false);});}
   String canonical(String s){return s.replaceAll("[\\p{Z}\\s]+"," ").trim();}
   boolean prepareDelivery(int to,String request){
    JSONArray a=history(pair);JSONObject event=ArenaHistory.find(a,request);
@@ -1512,7 +1512,7 @@ public final class BrowserActivity extends Activity {
    eval(to,RelayScripts.posted(to),p->{
     String marker=p.optString("marker");
     if("posted".equals(p.optString("status"))&&!marker.isEmpty()&&!marker.equals(beforePost)){
-     if(!canonical(p.optString("user")).equals(canonical(body))){stopLive("別の投稿を検出・自動再送なし");return;}
+     if(!PromptMatch.matches(to,p,body)){logRelay("AUTO 再開投稿照合不一致"+PromptMatch.diagnostics(to,p,body));stopLive("別の投稿を検出・自動再送なし");return;}
      acceptedClick(to);return;
     }
     later(()->readRecoveredClick(to,until),1500);
