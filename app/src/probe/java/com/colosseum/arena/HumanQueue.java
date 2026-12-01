@@ -14,5 +14,13 @@ final class HumanQueue{
   if(target!=-1)order=new int[]{target};else{order=new int[Integer.bitCount(mask)];order[0]=preferred;for(int i=1;i<order.length;i++)order[i]=Participants.next(mask,order[i-1]);}
   return true;
  }
+ int[] remainingOrder(){return java.util.Arrays.copyOfRange(order,position,order.length);}
+ void restore(String body,int target,int[] pending,int mask,boolean untouched){
+  if(pending.length==0)return;
+  if(body==null||body.trim().isEmpty()||pending.length>Integer.bitCount(mask)||target!=-1&&(pending.length!=1||pending[0]!=target))throw new IllegalArgumentException("queue");
+  int used=0;for(int ai:pending){if(!Participants.has(mask,ai)||(used&(1<<ai))!=0)throw new IllegalArgumentException("queue target");used|=1<<ai;}
+  text=body;original=target;
+  if(untouched){order=pending.clone();position=0;}else{order=new int[pending.length+1];System.arraycopy(pending,0,order,1,pending.length);position=1;}
+ }
  void sent(){if(!pending())throw new IllegalStateException();position++;if(!pending())text="";}
 }
