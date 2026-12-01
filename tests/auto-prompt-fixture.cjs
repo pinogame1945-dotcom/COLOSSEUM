@@ -21,12 +21,13 @@ function run(ambiguous=false,restricted=false,withComposer=false,mode='plain'){
   if(restricted)doc.body=el('一時的な制限により、このチャットを読み込めません。 しばらくしてからもう一度試してください。');
  }else{
   const bubble=el('hello Copy',{}, {'p.whitespace-pre-wrap':ambiguous?[el('hello'),el('other')]:[el('hello')]});
-  const user=el('hello Copy Edit',{'data-message-role':'user','data-message-id':'user-2'},{'.bg-chat-user-bubble':[bubble]});
+  const warning=el('配信が確認されていません');
+  const user=el('hello Copy Edit',{'data-message-role':'user','data-message-id':'user-2'},{'.bg-chat-user-bubble':[bubble],'span.text-text-destructive':mode==='delivery-unconfirmed'||mode==='old-warning'?[warning]:mode==='other-warning'?[el('別の警告')]:[]});
   const extra=el('old',{'data-message-role':'assistant','data-message-turn-id':'old-turn'},{'[data-hatch-assistant-message-body]':[el('old')]});
   const reply=el('',{'data-message-role':'assistant','data-message-id':'answer-2',...(mode==='plain'?{}:{'data-message-turn-id':'turn-2'})},{'[data-hatch-assistant-message-body]':[el('answer')]});
   const file=el('',{'data-message-role':'assistant','data-message-id':'file-2','data-message-turn-id':'turn-2',...(mode==='busy'?{'aria-busy':'true'}:{})},{'[data-testid="hatch-chat-attachment-presentation-file"]':[el()]});
   const previous=el('old prompt',{'data-message-role':'user','data-message-id':'user-1'});
-  const rows=mode==='rebound'?[previous,extra,user,reply]:mode==='plain'?[user,extra,reply]:mode==='file-only'?[user,extra,file]:mode==='busy'?[user,extra,file,reply]:[user,extra,reply,file];
+  const rows=mode==='delivery-unconfirmed'||mode==='other-warning'?[previous,extra,user]:mode==='old-warning'?[previous,extra,user,reply]:mode==='rebound'?[previous,extra,user,reply]:mode==='plain'?[user,extra,reply]:mode==='file-only'?[user,extra,file]:mode==='busy'?[user,extra,file,reply]:[user,extra,reply,file];
   const log=el('',{}, {'[data-message-item][data-message-role]':rows});
   doc=el('',{}, {'[data-hatch-composer-root]':[scope],'[role="log"]':[log]});
  }
@@ -37,6 +38,9 @@ assert.equal(result.status,'ok');assert.equal(result.text,'answer');assert.equal
 assert.equal(result.userSource,tab===0?'gpt_text':'muse_paragraph');
 if(tab===1){
  assert.equal(result.userId,'user-2');
+ const failed=run(false,false,false,'delivery-unconfirmed');assert.equal(failed.status,'delivery_unconfirmed');assert.equal(failed.marker,'user-2');assert.equal(failed.lastRole,'user');
+ assert.equal(run(false,false,false,'other-warning').status,'no_reply');
+ assert.equal(run(false,false,false,'old-warning').status,'ok');
  const rebound=run(false,false,false,'rebound');assert.equal(rebound.status,'ok');assert.equal(rebound.musePriorUserId,'user-1');assert.equal(rebound.museAdjacent,true);assert.equal(rebound.museUnique,true);assert.deepEqual(Array.from(rebound.museUserIds),['user-1','user-2']);
  const grouped=run(false,false,false,'group');
  assert.equal(grouped.status,'ok');assert.equal(grouped.text,'answer\n\n[成果物カード 1件（ファイル未転送）]');

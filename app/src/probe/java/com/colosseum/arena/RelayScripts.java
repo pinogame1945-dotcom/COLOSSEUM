@@ -39,6 +39,18 @@ final class RelayScripts {
    // ProseMirror renders adjacent paragraphs with extra layout newlines in innerText.
    // Reconstruct only plain paragraph/div trees, preserving empty paragraphs and hard breaks.
    const editorNorm=s=>norm(s).replace(/\\u00a0/g,' ');
+   // A visible user bubble is local DOM evidence, not delivery confirmation.
+   const museDeliveryProblem=()=>{
+    const logs=list(document,'[role="log"]');
+    if(logs.length!==1||getComputedStyle(logs[0]).flexDirection==='column-reverse')return null;
+    const items=list(logs[0],'[data-message-item][data-message-role]');
+    const last=items[items.length-1];
+    if(!last||last.getAttribute('data-message-role')!=='user')return null;
+    const marker=last.getAttribute('data-message-id')||'';
+    if(!marker)return null;
+    const failed=list(last,'span.text-text-destructive').some(e=>norm(e.innerText).replace(/\\s+/g,'').includes('配信が確認されていません'));
+    return failed?{status:'delivery_unconfirmed',reason:'muse_delivery_unconfirmed',marker,userId:marker,lastRole:'user',turns:items.length}:null;
+   };
    const blockText=el=>{
     const nodes=Array.from(el.childNodes||[]);
     const block=n=>n.nodeType===1&&['P','DIV'].includes(n.tagName);
@@ -199,6 +211,9 @@ final class RelayScripts {
    }
    """:"")+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
+   """+(tab==1?"""
+   if(auto){const failed=museDeliveryProblem();if(failed)return failed;}
+   """:"")+"""
    if(busy())return {status:'generating'};
    const chosen=String(window.getSelection()||'').trim();
    if(!auto&&chosen)return {status:'ok',text:chosen,kind:'selection'};
@@ -334,6 +349,7 @@ final class RelayScripts {
    const logs=list(document,'[role="log"]');if(logs.length!==1||getComputedStyle(logs[0]).flexDirection==='column-reverse')return {status:'unknown'};
    const items=list(logs[0],'[data-message-item][data-message-role]');
    if(!items.length)return {status:'empty'};
+   if(!destination){const failed=museDeliveryProblem();if(failed)return failed;}
    const previous=items.slice().reverse().find(e=>e.getAttribute('data-message-role')==='user');
    const bubbles=previous?list(previous,'.bg-chat-user-bubble'):[];
    const parts=bubbles.length===1?list(bubbles[0],'p.whitespace-pre-wrap'):[];

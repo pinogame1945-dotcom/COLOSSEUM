@@ -1228,7 +1228,11 @@ public final class BrowserActivity extends Activity {
   for(String key:old.requestKeys)if(!key.equals(old.receiptKey))stopHistory(old.pair,key);
   if(!old.contextKey.isEmpty())stopHistory(old.pair,old.contextKey);
   if(saved){if("ended".equals(old.phase))lastAutoOutcome+=" / YOUの新規発言から開始";else if("human_wait".equals(old.phase))lastAutoOutcome+=" / YOUの回答またはSTART";else lastAutoOutcome+=" / STARTで続きから再開";}
-  if(old.queue.pending()&&!saved){
+  // Restore untouched YOU reservations on delivery uncertainty. START
+  // still reconciles the prior run; a fresh YOU submission starts a new run.
+  boolean deliveryUnconfirmed=why.startsWith("Muse 配信未確認");
+  if(deliveryUnconfirmed)lastAutoOutcome+=" / 新規発言で旧配送を終了";
+  if(old.queue.pending()&&(!saved||deliveryUnconfirmed)){
    if(old.imagePending==0&&old.queue.untouched()&&!old.humanClickIssued&&old.pair.equals(pairKey())&&arenaDraft.length()==0){
     arenaDraft.setText(old.queue.text());arenaTarget.setSelection(old.queue.target()<0?0:Participants.index(roomMask,old.queue.target())+1);lastAutoOutcome+=" / YOU未送信を入力欄へ復元";
    }else{
@@ -1314,7 +1318,7 @@ public final class BrowserActivity extends Activity {
     if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";if(latest.isEmpty()){atBoundary=true;advance();return;}select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
     if("dispatch".equals(phase)){dispatching=true;if(!ConversationFlow.needsSourceForDispatch(dispatchKind,latest)){fill(dispatchTo);return;}select(who);later(()->resumeSource(new GenerationWatch(android.os.SystemClock.elapsedRealtime())),400);return;}
     if("click".equals(phase)){dispatching=true;recoverClick();return;}
-    if("wait".equals(phase)){replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());select(who);checkPostedThenReply();return;}
+    if("wait".equals(phase)){replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());select(who);update(NAMES[who]+" 前回の回答・配信状態を確認中（再送なし）");checkPostedThenReply();return;}
    }
    if(prioritizeHuman())return;
    if(pendingHumans.length()>0){phase="boundary";atBoundary=true;advance();return;}
@@ -1374,7 +1378,7 @@ public final class BrowserActivity extends Activity {
    final boolean[] done={false};
    Runnable timeout=()->{if(!done[0]&&active()){done[0]=true;stopLive("WebView応答なし");}};
    handler.postDelayed(timeout,12000);
-   try{trackedEval(tab,pages[tab],"AUTO",js,v->{if(done[0]||!active())return;done[0]=true;handler.removeCallbacks(timeout);try{if(!valid())return;JSONObject result=relayResult(v);if("service_restricted".equals(result.optString("status"))){stopLive(NAMES[tab]+" 一時的なサービス制限：自動再送なし");return;}cb.accept(result);}catch(RuntimeException e){flight.record("AUTO CALLBACK ERROR "+e.getClass().getSimpleName());stopLive(NAMES[tab]+" 回答処理エラー");}});}catch(RuntimeException e){done[0]=true;handler.removeCallbacks(timeout);stopLive(NAMES[tab]+" WebView呼出失敗");}
+   try{trackedEval(tab,pages[tab],"AUTO",js,v->{if(done[0]||!active())return;done[0]=true;handler.removeCallbacks(timeout);try{if(!valid())return;JSONObject result=relayResult(v);if("service_restricted".equals(result.optString("status"))){stopLive(NAMES[tab]+" 一時的なサービス制限：自動再送なし");return;}if(tab==1&&"delivery_unconfirmed".equals(result.optString("status"))){String marker=result.optString("marker");logRelay("AUTO Muse 配信未確認 / marker="+marker+" / confirmed="+confirmedPost+" / phase="+phase+" / turns="+result.optInt("turns",-1));stopLive("Muse 配信未確認・自動再送なし");return;}cb.accept(result);}catch(RuntimeException e){flight.record("AUTO CALLBACK ERROR "+e.getClass().getSimpleName());stopLive(NAMES[tab]+" 回答処理エラー");}});}catch(RuntimeException e){done[0]=true;handler.removeCallbacks(timeout);stopLive(NAMES[tab]+" WebView呼出失敗");}
   }
   boolean museIdPresent(JSONObject r,String id){
    JSONArray ids=r.optJSONArray("museUserIds");
@@ -1399,7 +1403,8 @@ public final class BrowserActivity extends Activity {
      boolean reportState=replyWatch.report(now,state);
      if(GenerationWatch.generationState(state)&&reportState)update(NAMES[who]+" 回答生成待ち");
      boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
-    if((who==1||who==5)&&reportState&&!GenerationWatch.generationState(state))logRelay("AUTO "+NAMES[who]+" 回答状態 / status="+state+" / fresh="+fresh+" / turns="+r.optInt("turns",-1)+" / lastRole="+r.optString("lastRole","unknown")+" / reason="+r.optString("reason")+(who==5?" / bodies="+r.optInt("bodyCount",-1)+" / footers="+r.optInt("footerCount",-1):""));
+    if(reportState&&!GenerationWatch.generationState(state)&&!candidate(r)){String waiting=NAMES[who]+" 回答確認待ち ("+state+(r.optString("reason").isEmpty()?"":"/"+r.optString("reason"))+")";autoStatus.setText("AUTO: "+waiting+" / "+progress());LiveRelayService.update(waiting);refreshArena();}
+     if((who==1||who==5)&&reportState&&!GenerationWatch.generationState(state))logRelay("AUTO "+NAMES[who]+" 回答状態 / status="+state+" / fresh="+fresh+" / turns="+r.optInt("turns",-1)+" / lastRole="+r.optString("lastRole","unknown")+" / reason="+r.optString("reason")+(who==5?" / bodies="+r.optInt("bodyCount",-1)+" / footers="+r.optInt("footerCount",-1):""));
     if(candidate(r)&&fresh){
      // For subsequent turns verify the preceding user message identity.
       String userId=r.optString("userId");
@@ -1465,7 +1470,7 @@ public final class BrowserActivity extends Activity {
     if(!saveHistory(pair,a)){stopLive("共有履歴保存失敗");return;}}
    catch(JSONException e){stopLive("共有履歴・投稿ID保存失敗");return;}
    if(teachRules){android.content.SharedPreferences prefs=getSharedPreferences("mention_rules_v3",MODE_PRIVATE);if(!prefs.edit().putInt(pair,prefs.getInt(pair,0)|(1<<who)).commit()){stopLive("通信規約保存失敗");return;}}
-   receiptDone=true;logRelay("AUTO 投稿確認 "+NAMES[who]);logRelay("AUTO DELIVERY POSTED "+requestTrace(who)+" post="+confirmedPost);persist();
+   receiptDone=true;logRelay("AUTO "+(who==1?"投稿表示確認（配信未確定） ":"投稿確認 ")+NAMES[who]);logRelay("AUTO DELIVERY POSTED "+requestTrace(who)+" post="+confirmedPost);persist();
   }
   void checkPostedThenReply(){
    if(receiptDone&&!confirmedPost.isEmpty()){waitReply(false);return;}
