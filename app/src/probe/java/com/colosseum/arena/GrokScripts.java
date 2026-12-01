@@ -40,9 +40,9 @@ final class GrokScripts{
  if(!e)return {status:'empty'};
  const u=userData(e);return u?{status:'posted',marker:u.userId,user:u.user}:{status:'unknown'};
  """);}
- static String read(){return run("""
+ static String read(){return run(RelayScripts.progressFunction()+"""
  if(!editor)return {status:'composer_missing'};
- if(busy())return {status:'generating'};
+ if(busy()){const a=items(),e=a[a.length-1];return {status:'generating',progressChars:e&&role(e)==='assistant'?progressChars(list(e,'[data-response-markdown]')):0};}
  if(!thread||!orderOK())return {status:'log_ambiguous'};
  const a=items(),n=a.length;
  if(!n)return {status:'turn_missing'};

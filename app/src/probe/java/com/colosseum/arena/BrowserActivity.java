@@ -1246,7 +1246,7 @@ public final class BrowserActivity extends Activity {
   final String[] lastId={"","","","","",""},lastUserId={"","","","","",""};final java.util.HashSet<String> seen=new java.util.HashSet<>();
   int sent=0,who,dispatchTo=-1,initialScan=0;String body="",stableId="",stableText="",stableUser="",phase="initial";int stable=0,mismatch=0;
   boolean restoredRun=false;
-  long deadline=0;boolean started=false;
+  GenerationWatch replyWatch;boolean started=false;
   LiveRelay(WebView[] p,String[] u,int f,String k,int max,int m){pages=p;urls=u;first=f;who=f;pair=k;limit=max;mask=m;flow=new ConversationFlow(m,f);}
   boolean addNormal(String text){try{pendingHumans.put(new JSONObject().put("id","you:"+java.util.UUID.randomUUID()).put("author","YOU").put("body",text).put("mode","発言").put("time",System.currentTimeMillis()).put("contextOnly",true).put("targets",0).put("posted",0));return true;}catch(JSONException e){return false;}}
   boolean reserveNormal(String text){return addNormal(text)&&persist();}
@@ -1295,13 +1295,13 @@ public final class BrowserActivity extends Activity {
   }
   void update(String msg){if(!active())return;autoStatus.setText("AUTO: "+msg+" / "+progress());logRelay("AUTO "+msg+" / "+progress());LiveRelayService.update(msg+" / "+progress());refreshArena();}
   void later(Runnable fn,long delay){handler.postDelayed(()->{if(valid())fn.run();},delay);}
-  void begin(){if(started||!valid())return;started=true;if(limit!=0)handler.postDelayed(()->{if(active())stopLive("全体タイムアウト");},Math.max(18L,3L*limit+3)*60*1000L);
+  void begin(){if(started||!valid())return;started=true; // Per-phase timeout; round count still limits sends.
    if(restoredRun){
     if(imagePending!=0){stopLive("残存添付の自動復元は未対応・公式画面を確認");return;}
     if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";if(latest.isEmpty()){atBoundary=true;advance();return;}select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
     if("dispatch".equals(phase)){dispatching=true;if(latest.isEmpty()){fill(dispatchTo);return;}select(who);later(()->resumeSource(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
     if("click".equals(phase)){dispatching=true;recoverClick();return;}
-    if("wait".equals(phase)){deadline=android.os.SystemClock.elapsedRealtime()+180000L;select(who);checkPostedThenReply();return;}
+    if("wait".equals(phase)){replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());select(who);checkPostedThenReply();return;}
    }
    if(queue.pending()||pendingHumans.length()>0){phase="boundary";atBoundary=true;advance();return;}
    baseline(first);}
@@ -1340,7 +1340,7 @@ public final class BrowserActivity extends Activity {
     if(result==BaselineCheck.Result.BLOCKED||result==BaselineCheck.Result.EXHAUSTED){stopLive("基準取得失敗 "+NAMES[tab]+" "+state+" / "+r.optString("reason"));return;}
     if(result==BaselineCheck.Result.WAIT){String phase=NAMES[tab]+" 基準・回答待ち ("+state+(r.optString("reason").isEmpty()?"":"/"+r.optString("reason"))+")";autoStatus.setText("AUTO: "+phase+" / "+progress());LiveRelayService.update(phase);refreshArena();later(()->readBaseline(tab,gate,until),2000);return;}
     lastId[tab]=r.optString("id");lastUserId[tab]=r.optString("userId");seen.add(tab+":"+lastId[tab]);
-    who=tab;stableId="";stableText="";stable=0;deadline=android.os.SystemClock.elapsedRealtime()+180000L;waitReply(true);
+    who=tab;stableId="";stableText="";stable=0;replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());waitReply(true);
    });
   }
   boolean candidate(JSONObject r){String text=r.optString("text");return "ok".equals(r.optString("status"))&&"candidate".equals(r.optString("kind"))&&!r.optString("id").isEmpty()&&!text.trim().isEmpty();}
@@ -1353,10 +1353,13 @@ public final class BrowserActivity extends Activity {
   }
   void waitReply(boolean initial){
    if(!valid())return;
-   if(android.os.SystemClock.elapsedRealtime()>=deadline){stopLive("回答タイムアウト "+NAMES[who]);return;}
+   if(replyWatch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("回答タイムアウト（進展なし） "+NAMES[who]);return;}
    eval(who,RelayScripts.autoRead(who),r->{
     String id=r.optString("id"),text=r.optString("text"),state=r.optString("status");
-    boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
+     long now=android.os.SystemClock.elapsedRealtime();int chars=r.optInt("progressChars",-1);
+     replyWatch.observe(now,state,chars);
+     if(GenerationWatch.generationState(state)&&replyWatch.report(now,state))update(NAMES[who]+" 回答生成待ち"+(chars>=0?" / "+chars+" chars":""));
+     boolean fresh=initial?id.equals(lastId[who]):!id.equals(lastId[who])&&!seen.contains(who+":"+id);
     if(candidate(r)&&fresh){
      // For subsequent turns verify the preceding user message identity.
       String userId=r.optString("userId");
@@ -1490,22 +1493,25 @@ public final class BrowserActivity extends Activity {
    // GPT and Muse can send without extracting the recipient's old answer.
    // Require a stable actual user-post marker instead. Other providers retain their existing gate.
    later(()->{
-    if(to==0||to==1||to==5){checkPostDestination(to,"",0,android.os.SystemClock.elapsedRealtime()+180000L);return;}
+    if(to==0||to==1||to==5){checkPostDestination(to,"",0,new GenerationWatch(android.os.SystemClock.elapsedRealtime()));return;}
     if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),android.os.SystemClock.elapsedRealtime()+180000L);
     else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));
    },400);
   }
-  void checkPostDestination(int to,String previous,int stableCount,long until){
-   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("宛先投稿ID確認タイムアウト "+NAMES[to]);return;}
+  void checkPostDestination(int to,String previous,int stableCount,GenerationWatch watch){
+   if(watch.expired(android.os.SystemClock.elapsedRealtime())){stopLive("宛先確認タイムアウト（進展なし・未送信） "+NAMES[to]);return;}
    eval(to,RelayScripts.destination(to),r->{
     String state=r.optString("status"),marker=r.optString("marker");
-    if(!"ready".equals(state)||marker.isEmpty()){
-     update(NAMES[to]+" 宛先投稿ID確認中 ("+state+")");later(()->checkPostDestination(to,"",0,until),1000);return;
-    }
+     long now=android.os.SystemClock.elapsedRealtime();int chars=r.optInt("progressChars",-1);
+     watch.observe(now,state,chars);
+     if(!"ready".equals(state)||marker.isEmpty()){
+      if(watch.report(now,state))update(NAMES[to]+(GenerationWatch.generationState(state)?" 宛先AIの生成終了待ち（未送信）"+(chars>=0?" / "+chars+" chars":""):" 宛先投稿ID確認中 ("+state+")"));
+      later(()->checkPostDestination(to,"",0,watch),1000);return;
+     }
     String expected=restoredRun&&!beforePost.isEmpty()?beforePost:lastUserId[to];
     if(!expected.isEmpty()&&!expected.equals(marker)){stopLive("宛先投稿が変化 "+NAMES[to]+"・自動再送なし");return;}
     int count=marker.equals(previous)?stableCount+1:1;
-    if(count<2){later(()->checkPostDestination(to,marker,count,until),400);return;}
+    if(count<2){later(()->checkPostDestination(to,marker,count,watch),400);return;}
     beforePost=marker;lastUserId[to]=marker;
     logRelay("AUTO 宛先投稿ID確認 "+NAMES[to]+" / ready");
     prepareDestinationDraft(to);
@@ -1619,7 +1625,7 @@ public final class BrowserActivity extends Activity {
    logRelay("AUTO DELIVERY WAIT "+requestTrace(to));
    if((imagePending&(1<<to))!=0){imagePending&=~(1<<to);logRelay("AUTO attachment send clicked "+NAMES[to]);}
    if("human".equals(dispatchKind)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
-   dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";phase="wait";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
+   dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";phase="wait";replyWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());
    if(!persist())return;
    update(NAMES[to]+" 回答生成待ち（投稿確認中）");later(()->checkPostedThenReply(),500);
   }

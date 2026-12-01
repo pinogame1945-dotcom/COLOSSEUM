@@ -69,6 +69,11 @@ final class ClaudeScripts {
  const draftMatch=body=>{const expected=editorNorm(body),raw=editorNorm(editor?.innerText),struct=editor?paragraphText(editor):null;
   return !!expected&&(raw===expected||struct!==null&&editorNorm(struct)===expected);
  };
+ """+RelayScripts.progressFunction()+"""
+ const generationStatus=()=>{
+  const tail=lastRow(),answer=tail&&role(tail)==='assistant'?message(tail,'assistant'):null;
+  return {status:'generating',progressChars:answer?progressChars(list(answer,'[data-perf-reply-text]')):0};
+ };
  """+body+"})()";}
  static String blank(){return run("""
  if(document.readyState!=='complete'||!editor||!scope)return {status:'not_ready',reason:'composer_missing'};
@@ -91,7 +96,7 @@ final class ClaudeScripts {
  """);}
  static String destination(){return run("""
  if(!editor||!scope)return {status:'composer_missing'};
- if(busy())return {status:'generating'};
+ if(busy())return generationStatus();
  if(!thread||!orderOK())return {status:'log_ambiguous'};
  const a=rows(),tail=lastRow();if(!tail)return {status:'turn_missing'};
  const e=a.slice().reverse().find(x=>role(x)==='user');
@@ -100,14 +105,14 @@ final class ClaudeScripts {
  """);}
  static String read(){return run("""
  if(!editor||!scope)return {status:'composer_missing'};
- if(busy())return {status:'generating'};
+ if(busy())return generationStatus();
  if(!thread||!orderOK())return {status:'log_ambiguous'};
  const a=rows(),n=a.length,e=lastRow();
  if(!e)return {status:'turn_missing'};
  if(role(e)!=='assistant'||n<2||role(a[n-2])!=='user')return {status:'no_reply',lastRole:role(e),turns:n};
  const answer=message(e,'assistant'),id=messageId(answer,'assistant'),u=userData(a[n-2]);
  if(!id||!u||id===u.userId)return {status:'response_ambiguous',reason:'message_id_or_prompt',turns:n};
- if(answer.hasAttribute('data-busy')||answer.getAttribute('data-is-streaming')==='true')return {status:'generating'};
+ if(answer.hasAttribute('data-busy')||answer.getAttribute('data-is-streaming')==='true')return generationStatus();
  const roots=list(answer,'[data-perf-reply-text]');
  const b=roots.filter(x=>!roots.some(y=>y!==x&&y.contains(x)));
  if(!b.length||list(answer,'[data-testid="message-actions"]').length!==1)return {status:'response_missing',reason:'body_or_footer',turns:n};

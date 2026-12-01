@@ -145,6 +145,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/destination-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/destination-test" app/src/probe/java/com/colosseum/arena/DestinationCheck.java tests/DestinationCheckTest.java
           java -cp "$RUNNER_TEMP/destination-test" com.colosseum.arena.DestinationCheckTest
+      - name: Test generation inactivity watchdog (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/generation-watch"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/generation-watch" app/src/probe/java/com/colosseum/arena/GenerationWatch.java tests/GenerationWatchTest.java
+          java -cp "$RUNNER_TEMP/generation-watch" com.colosseum.arena.GenerationWatchTest
       - name: Check DOM inspector JavaScript syntax
         run: |
           mkdir -p "$RUNNER_TEMP/dom-test"

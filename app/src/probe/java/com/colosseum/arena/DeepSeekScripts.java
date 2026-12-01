@@ -49,9 +49,9 @@ final class DeepSeekScripts{
  const last=a[a.length-1],e=role(last)==='user'?last:role(last)==='assistant'&&a.length>=2?a[a.length-2]:null;
  const u=e&&userData(e);return u?{status:'posted',marker:u.userId,user:u.user}:{status:'unknown'};
  """);}
- static String read(){return run("""
+ static String read(){return run(RelayScripts.progressFunction()+"""
  if(!editor)return {status:'composer_missing'};
- if(icon()==='stop')return {status:'generating'};
+ if(icon()==='stop'){const a=rows(),e=a[a.length-1];return {status:'generating',progressChars:e?progressChars(answers(e)):0};}
  const diag=()=>({diagThread:thread,diagTail:tail(),diagLogs:logs.length,diagGap:scroller?Math.round(scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop):-1,diagActions:actions.length,diagIcon:icon(),diagRows:rows().length,diagReverse:!!(scroller&&log&&(getComputedStyle(scroller).flexDirection==='column-reverse'||getComputedStyle(log).flexDirection==='column-reverse'))});
  if(icon()!=='send')return {status:'action_unknown',...diag()};
  if(!thread||!tail())return {status:'log_ambiguous',reason:'route_or_virtual_tail',...diag()};
