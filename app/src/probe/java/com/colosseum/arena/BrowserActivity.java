@@ -1537,12 +1537,21 @@ public final class BrowserActivity extends Activity {
     });
    });
   }
-  void prepareDestinationDraft(int to){
+  android.content.SharedPreferences draftPrefs(){return getSharedPreferences("owned_draft_v1",MODE_PRIVATE);}
+   JSONObject draftProof(){try{return new JSONObject(draftPrefs().getString(pair,"{}"));}catch(JSONException e){return new JSONObject();}}
+   boolean saveDraftProof(String token){try{return draftPrefs().edit().putString(pair,new JSONObject().put("token",token).put("body",body).put("before",beforePost).toString()).commit();}catch(JSONException e){return false;}}
+   boolean forgetDraftProof(){return draftPrefs().edit().remove(pair).commit();}
+   boolean proofMatches(JSONObject proof){return !proof.optString("token").isEmpty()&&!beforePost.isEmpty()&&beforePost.equals(proof.optString("before"));}
+   void prepareDestinationDraft(int to){
      if(!persist())return;
      if(restoredRun){
       eval(to,RelayScripts.sendPrepared(to,body,false),prepared->{
        String stateNow=prepared.optString("status");
-       if("send_ready".equals(stateNow)||"send_wait".equals(stateNow)){restoredRun=false;readyToSend(to,0);return;}
+       if("send_ready".equals(stateNow)||"send_wait".equals(stateNow)){
+         restoredRun=false;
+         if(to==0&&imagePending==0){JSONObject proof=draftProof();if(!proofMatches(proof)||!body.equals(proof.optString("body"))){stopLive("再開下書き所有未確認・公式画面で確認");return;}
+          eval(to,RelayScripts.ownedDraft(proof.optString("token"),body,false),checked->{if(!"draft_owned".equals(checked.optString("status"))){stopLive("再開下書き所有未確認・公式画面で確認");return;}readyToSend(to,0);});return;}
+         readyToSend(to,0);return;}
        if(!"draft_changed".equals(stateNow)){stopLive("再開下書き確認失敗 "+stateNow);return;}
        restoredRun=false;writeDraft(to);
       });return;
@@ -1550,9 +1559,30 @@ public final class BrowserActivity extends Activity {
      writeDraft(to);
   }
   void writeDraft(int to){
-    eval(to,RelayScripts.write(to,body,false),r->{
+    if(to==0&&imagePending==0){
+     JSONObject proof=draftProof();
+     if(proofMatches(proof)){
+      String token=proof.optString("token"),prior=proof.optString("body");
+      eval(to,RelayScripts.ownedDraft(token,prior,false),checked->{
+       String state=checked.optString("status");
+       if("draft_owned".equals(state)){
+        if(body.equals(prior)){later(()->readyToSend(to,0),350);return;}
+        eval(to,RelayScripts.ownedDraft(token,prior,true),cleared->{if(!"draft_cleared".equals(cleared.optString("status"))){stopLive("旧下書き消去未確認・公式画面で確認");return;}if(!forgetDraftProof()){stopLive("下書き記録保存失敗");return;}writeFreshDraft(to);});return;
+       }
+       if(!"draft_empty".equals(state)){stopLive("下書き所有未確認・削除しません");return;}
+       if(!forgetDraftProof()){stopLive("下書き記録保存失敗");return;}
+       writeFreshDraft(to);
+      });return;
+     }
+    }
+    writeFreshDraft(to);
+   }
+   void writeFreshDraft(int to){
+     final String token=to==0&&imagePending==0?java.util.UUID.randomUUID().toString():"";
+    eval(to,RelayScripts.writeOwned(to,body,false,token),r->{
      logRelay("AUTO fill "+NAMES[to]+" / "+r.optString("status")+relayCounts(r));
      if(!"filled".equals(r.optString("status"))&&!"verify_pending".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
+      if(!token.isEmpty()&&r.optBoolean("owned")&&!saveDraftProof(token)){stopLive("下書き記録保存失敗");return;}
      later(()->readyToSend(to,0),350);
     });
   }
@@ -1569,10 +1599,12 @@ public final class BrowserActivity extends Activity {
     logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
     if("human".equals(dispatchKind))humanClickIssued=true;
     phase="click";dispatchTo=to;if(!persist())return;
+     final JSONObject previousProof=to==0?draftProof():null;
+     if(to==0&&!forgetDraftProof()){phase="dispatch";stopLive("下書き記録保存失敗・クリックなし");return;}
     eval(to,RelayScripts.sendPrepared(to,body,true,checkPreview,attachmentName,attachmentIsImage),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){
       String stateAfter=clicked.optString("status");
-      if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";stopLive("送信未実行 "+stateAfter);return;}
+      if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";if(previousProof!=null&&proofMatches(previousProof))draftPrefs().edit().putString(pair,previousProof.toString()).commit();stopLive("送信未実行 "+stateAfter+relayCounts(clicked));return;}
       stopLive("送信結果不明 "+stateAfter);return;
      }
      acceptedClick(to);
@@ -1792,7 +1824,7 @@ public final class BrowserActivity extends Activity {
  private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
  private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
  private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<NAMES.length;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
- private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先とARENA履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<NAMES.length;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";roomMask=Participants.LEGACY;loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<NAMES.length;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
+ private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先とARENA履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<NAMES.length;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("owned_draft_v1",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";roomMask=Participants.LEGACY;loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<NAMES.length;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
  private void destroyViews(boolean clear){resetAttachmentSequence();attachments.clear();frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
