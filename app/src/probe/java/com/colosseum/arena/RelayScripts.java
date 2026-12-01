@@ -204,6 +204,7 @@ final class RelayScripts {
   return prelude(1)+"""
    const raw=(root,selector)=>Array.from(root.querySelectorAll(selector));
    const key=e=>String(e||'').slice(0,160);
+   const fingerprint=s=>{let a=2166136261,b=5381;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;}return (a>>>0).toString(16)+':'+(b>>>0).toString(16);};
    const rowsSelector='[data-message-item][data-message-role]';
    const bodySelector='[data-hatch-assistant-message-body]';
    const flagSelector='[data-hatch-markdown-streaming="true"],[aria-busy="true"]';
@@ -230,7 +231,8 @@ final class RelayScripts {
     d.userId=key(previous?.getAttribute('data-message-id'));
     const bodies=[...new Set(group.flatMap(e=>query(e,bodySelector)))];
     d.bodies=bodies.length;
-    d.chars=norm(bodies.map(e=>e.textContent||'').join('\\n\\n')).length;
+    const bodyText=norm(bodies.map(e=>e.textContent||'').join('\\n\\n'));
+    d.chars=bodyText.length;d.bodyFingerprint=fingerprint(bodyText);
     d.renderedChars=norm(bodies.map(e=>e.innerText||'').join('\\n\\n')).length;
     d.busy=group.filter(e=>e.getAttribute('aria-busy')==='true').length+[...new Set(group.flatMap(e=>query(e,'[aria-busy="true"]')))].length;
     d.streaming=[...new Set(group.flatMap(e=>query(e,'[data-hatch-markdown-streaming="true"]')))].length;
@@ -259,7 +261,11 @@ final class RelayScripts {
     const roots=query(last,'[data-response-body]');
     const fallback=roots.length?roots:query(last,'[data-message-author-role="assistant"]');
     const bodies=fallback.filter(e=>!fallback.some(other=>other!==e&&other.contains?.(e)));
-    d.bodies=bodies.length;d.chars=norm(bodies.map(e=>e.textContent||'').join('\\n')).length;
+    const bodyText=norm(bodies.map(e=>e.textContent||'').join('\\n'));
+    d.bodies=bodies.length;d.chars=bodyText.length;
+    let h=2166136261,k=5381;for(let i=0;i<bodyText.length;i++){const c=bodyText.charCodeAt(i);h=Math.imul(h^c,16777619);k=Math.imul(k,33)^c;}
+    d.bodyFingerprint=(h>>>0).toString(16)+':'+(k>>>0).toString(16);
+    d.answerId=String(bodies.map(e=>e.getAttribute('data-message-id')||e.getAttribute('data-chatgpt-selection-message-id')||'').join('|')).slice(0,160);
     d.renderedChars=norm(bodies.map(e=>e.innerText||'').join('\\n')).length;
     const users=query(last,'[data-search-result-target]').filter(e=>!e.closest('[data-response-body]'));
     d.lastRole=bodies.length?'assistant':users.length===1?'user':'unknown';

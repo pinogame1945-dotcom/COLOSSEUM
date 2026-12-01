@@ -1396,7 +1396,7 @@ public class BrowserActivity extends Activity {
   boolean checkpoint(){
    try{
     JSONObject o=new JSONObject().put("engineVersion",37).put("flow",flow.snapshot()).put("pendingHumans",pendingHumans).put("dispatchKind",dispatchKind).put("phase",phase).put("humanWaitFrom",humanWaitFrom).put("mask",mask).put("first",first).put("who",who).put("to",dispatchTo).put("limit",limit).put("sent",sent)
-     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("body",body).put("claudeDraftToken",claudeDraftToken)
+     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("backgroundRecoveryUsed",backgroundWatch.used()).put("body",body).put("claudeDraftToken",claudeDraftToken)
      .put("imagePending",imagePending).put("directAttachment",directAttachment).put("attachmentName",attachmentName).put("attachmentIsImage",attachmentIsImage)
      .put("queueText",queue.text()).put("queueTarget",queue.target()).put("queueUntouched",queue.untouched());
     JSONArray ids=new JSONArray(),users=new JSONArray(),pending=new JSONArray();
@@ -1413,7 +1413,7 @@ public class BrowserActivity extends Activity {
    if(o.optInt("engineVersion")!=37)throw new JSONException("旧通信仕様・新規開始が必要");flow.restore(o.optJSONObject("flow"));JSONArray pendingNormal=o.optJSONArray("pendingHumans");if(pendingNormal!=null)pendingHumans=pendingNormal;dispatchKind=o.optString("dispatchKind");
    phase=o.getString("phase");humanWaitFrom=o.optInt("humanWaitFrom",-1);who=o.getInt("who");dispatchTo=o.optInt("to",-1);sent=finished?0:o.getInt("sent");
    if(o.getInt("mask")!=mask||!Participants.has(mask,first)||!Participants.has(mask,who)||sent<0||limit<0||!java.util.Arrays.asList("initial","boundary","dispatch","click","wait","human_wait").contains(phase)||(("dispatch".equals(phase)||"click".equals(phase))&&!Participants.has(mask,dispatchTo)))throw new JSONException("resume state");
-   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");claudeDraftToken=o.optString("claudeDraftToken");
+   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");backgroundWatch.restoreUsed(o.optBoolean("backgroundRecoveryUsed"));body=o.optString("body");claudeDraftToken=o.optString("claudeDraftToken");
    imagePending=o.optInt("imagePending");directAttachment=o.optBoolean("directAttachment");attachmentName=o.optString("attachmentName");attachmentIsImage=o.optBoolean("attachmentIsImage",true);
    JSONArray ids=o.getJSONArray("ids"),users=o.getJSONArray("users"),q=o.getJSONArray("queue");
    if(ids.length()<5||users.length()<5||Participants.has(mask,5)&&(ids.length()<6||users.length()<6))throw new JSONException("resume IDs");
@@ -1574,19 +1574,25 @@ public class BrowserActivity extends Activity {
    JSONObject d=r.optJSONObject(who==0?"gptDiag":"museDiag"),raw=d==null?null:d.optJSONObject("raw"),timer=r.optJSONObject("timerDiag");
    if(who==0&&d!=null)logRelay("GPT DIAG / foreground="+activityForeground+" / viewWindow="+pages[who].getWindowVisibility()+" / status="+r.optString("status")+" / "+d);
    if(timer!=null&&!activityForeground)logRelay("BG TIMER "+NAMES[who]+" / "+timer);
-   boolean eligible=!initial&&"wait".equals(phase)&&receiptDone&&!confirmedPost.isEmpty()&&imagePending==0&&attachmentName.isEmpty()&&!directAttachment&&
+   boolean bound=!initial&&"wait".equals(phase)&&receiptDone&&!confirmedPost.isEmpty()&&imagePending==0&&attachmentName.isEmpty()&&!directAttachment&&
     d!=null&&raw!=null&&"ok".equals(d.optString("status"))&&"complete".equals(d.optString("ready"))&&
-    "user".equals(raw.optString("lastRole"))&&raw.optInt("bodies",-1)==0&&raw.optInt("chars",-1)==0&&confirmedPost.equals(raw.optString("userId"))&&
-    GenerationWatch.generationState(r.optString("status"));
-   boolean hidden=!activityForeground||pages[who].getWindowVisibility()!=View.VISIBLE||d!=null&&"hidden".equals(d.optString("visibility"));
-   BackgroundStallWatch.Action action=backgroundWatch.observe(now,eligible,hidden);
+    confirmedPost.equals(raw.optString("userId"))&&GenerationWatch.generationState(r.optString("status"));
+   boolean hidden=!activityForeground&&pages[who].getWindowVisibility()!=View.VISIBLE&&d!=null&&"hidden".equals(d.optString("visibility"));
+   int chars=raw==null?-1:raw.optInt("chars",-1);
+   String role=raw==null?"":raw.optString("lastRole"),fingerprint=raw==null?"":raw.optString("bodyFingerprint");
+   boolean empty=bound&&"user".equals(role)&&raw.optInt("bodies",-1)==0&&chars==0;
+   boolean bodyStall=bound&&"assistant".equals(role)&&raw.optInt("bodies",0)>0&&chars>0&&!fingerprint.isEmpty()&&
+    d.optBoolean("composerBusy")&&(who==0||!raw.optBoolean("blocked",true)&&raw.optInt("busy",-1)==0&&raw.optInt("streaming",-1)==0&&raw.optInt("artifacts",-1)==0);
+   String signature=empty?"empty:"+confirmedPost:bodyStall?"body:"+confirmedPost+":"+raw.optString("answerId")+":"+chars+":"+fingerprint+":"+raw.optString("turnState"):"";
+   long timerDelay=timer==null?-1:timer.optBoolean("pending")?Math.max(0,timer.optLong("ageMs")-1000):timer.optLong("lagMs",-1);
+   BackgroundStallWatch.Action action=backgroundWatch.observe(now,signature,bodyStall,hidden,timerDelay);
    if(action==BackgroundStallWatch.Action.WAIT)return false;
-   if(action==BackgroundStallWatch.Action.STOP){stopLive("BG 復旧後も回答なし・自動再送なし");return true;}
+   if(action==BackgroundStallWatch.Action.STOP){stopLive("BG 復旧後も回答状態停滞・自動再送なし");return true;}
    // Same HTTPS thread, one refresh per delivery, no edits, clicks, or new submission.
    if(!valid()||!persist())return true;
    recoveryLoading=true;recoveryStarted=false;recoveryFinished=false;stable=0;stableId="";stableText="";stableUser="";
    recoveryDeadline=now+30000;
-   logRelay("BG RECOVERY RELOAD "+NAMES[who]+" / unchanged >=120s / original receipt retained / no resend");
+   logRelay("BG RECOVERY RELOAD "+NAMES[who]+" / kind="+(bodyStall?"body_stalled":"empty")+" / chars="+chars+" / timerDelayMs="+timerDelay+" / original receipt retained / no resend");
    update(NAMES[who]+" 停滞復旧・同一会話の再読込（再送なし）");
    final long deadline=recoveryDeadline;handler.postDelayed(()->{if(active()&&recoveryLoading&&recoveryDeadline==deadline)stopLive("BG 復旧確認タイムアウト・自動再送なし");},30000);
    try{pages[who].reload();}catch(RuntimeException e){stopLive("BG 再読込失敗・自動再送なし");}
