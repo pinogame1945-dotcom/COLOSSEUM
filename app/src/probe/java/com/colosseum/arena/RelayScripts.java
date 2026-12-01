@@ -195,19 +195,33 @@ final class RelayScripts {
    const last=items[items.length-1];
    const lastRole=last.getAttribute('data-message-role')==='assistant'?'assistant':last.getAttribute('data-message-role')==='user'?'user':'other';
    if(lastRole!=='assistant')return {status:'no_reply',lastRole,turns:items.length,reason:'latest_not_assistant'};
-   if(list(last,'[data-hatch-markdown-streaming="true"],[aria-busy="true"]').length)return {status:'generating',lastRole,turns:items.length};
-   const bodies=list(last,'[data-hatch-assistant-message-body]');
-   if(!bodies.length)return {status:'response_missing'};
-   const text=norm(bodies.map(e=>e.innerText||'').join('\\n\\n'));
+   // Muse may render text and file presentations as separate items of one reply.
+   // Read only the contiguous latest assistant turn; never cross a user boundary.
+   const turnId=last.getAttribute('data-message-turn-id')||'';
+   const group=[last];
+   if(turnId){
+    for(let i=items.length-2;i>=0;i--){
+     const item=items[i];
+     if(item.getAttribute('data-message-role')!=='assistant'||item.getAttribute('data-message-turn-id')!==turnId)break;
+     group.unshift(item);
+    }
+   }
+   if(group.some(e=>e.getAttribute('aria-busy')==='true'||list(e,'[data-hatch-markdown-streaming="true"],[aria-busy="true"]').length))return {status:'generating',lastRole,turns:items.length};
+   const bodies=[...new Set(group.flatMap(e=>list(e,'[data-hatch-assistant-message-body]')))];
+   const artifacts=[...new Set(group.flatMap(e=>list(e,'[data-testid="hatch-chat-attachment-presentation-file"]')))].length;
+   const plainText=norm(bodies.map(e=>e.innerText||'').filter(s=>norm(s)).join('\\n\\n'));
+   const notice=artifacts?'[成果物カード '+artifacts+'件（ファイル未転送）]':'';
+   const text=[plainText,notice].filter(Boolean).join('\\n\\n');
+   if(!bodies.length&&!artifacts)return {status:'response_missing'};
    // The nearest preceding user item owns the prompt, not the assistant-group controls.
-   const previous=auto?items.slice(0,-1).reverse().find(e=>e.getAttribute('data-message-role')==='user'):null;
+   const previous=auto?items.slice(0,items.length-group.length).reverse().find(e=>e.getAttribute('data-message-role')==='user'):null;
    const bubbles=previous?list(previous,'.bg-chat-user-bubble'):[];
    const parts=bubbles.length===1?list(bubbles[0],'p.whitespace-pre-wrap'):[];
    const plain=bubbles.length===1&&parts.length===0?list(bubbles[0],'[data-hatch-plain-text]'):[];
    const user=parts.length===1?norm(parts[0].innerText):plain.length===1?norm(plain[0].innerText):'';
    const userSource=parts.length===1?'muse_paragraph':plain.length===1?'muse_plain':!previous?'muse_user_missing':'muse_ambiguous';
    const userId=previous?.getAttribute('data-message-id')||'';
-   return text?{status:'ok',text,kind:'candidate',id:last.getAttribute('data-message-id')||'',user,userId,userSource,userCount:bubbles.length,userParts:parts.length||plain.length,lastRole,turns:items.length}:{status:'no_reply',lastRole,turns:items.length,reason:'assistant_body_empty'};
+   return text?{status:'ok',text,kind:'candidate',id:turnId?'muse-turn:'+turnId:last.getAttribute('data-message-id')||'',user,userId,userSource,userCount:bubbles.length,userParts:parts.length||plain.length,lastRole,turns:items.length,artifactCount:artifacts,groupItems:group.length}:{status:'no_reply',lastRole,turns:items.length,reason:'assistant_body_empty'};
    """)+"})()";
  }
 
