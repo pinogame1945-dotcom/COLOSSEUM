@@ -1196,7 +1196,8 @@ public final class BrowserActivity extends Activity {
     JSONArray ids=new JSONArray(),users=new JSONArray(),pending=new JSONArray();
     for(int i=0;i<5;i++){ids.put(lastId[i]);users.put(lastUserId[i]);}
     for(int t:queue.remainingOrder())pending.put(t);
-    o.put("ids",ids).put("users",users).put("queue",pending);
+    JSONArray processed=new JSONArray();for(String id:seen)processed.put(id);
+    o.put("ids",ids).put("users",users).put("queue",pending).put("seen",processed);
     return getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().putString(pair,o.toString()).commit();
    }catch(Exception e){flight.record("RESUME SAVE ERROR");return false;}
   }
@@ -1207,6 +1208,7 @@ public final class BrowserActivity extends Activity {
    imagePending=o.optInt("imagePending");directAttachment=o.optBoolean("directAttachment");attachmentName=o.optString("attachmentName");attachmentIsImage=o.optBoolean("attachmentIsImage",true);
    JSONArray ids=o.getJSONArray("ids"),users=o.getJSONArray("users"),q=o.getJSONArray("queue");
    for(int i=0;i<5;i++){lastId[i]=ids.getString(i);lastUserId[i]=users.getString(i);if(!lastId[i].isEmpty())seen.add(i+":"+lastId[i]);}
+   JSONArray processed=o.optJSONArray("seen");if(processed!=null)for(int i=0;i<processed.length();i++)seen.add(processed.getString(i));
    int[] pending=new int[q.length()];for(int i=0;i<pending.length;i++)pending[i]=q.getInt(i);
    queue.restore(o.optString("queueText"),o.optInt("queueTarget",-1),pending,mask,o.optBoolean("queueUntouched"));
    restoredRun=true;
@@ -1344,7 +1346,10 @@ public final class BrowserActivity extends Activity {
    if(pauseRequested){update("一時停止中・発言可能");return;}
    humanKey="";beforePost="";restoredRun=false;
    dispatchAuthor=displayName(who);body="["+dispatchAuthor+"]\n"+latest;
-   receiptKey=latestKey;contextKey="";addTarget(pair,receiptKey,Participants.next(mask,who));receiptDone=false;
+   receiptKey=latestKey;contextKey="";
+   int next=Participants.next(mask,who);JSONObject prior=ArenaHistory.find(history(pair),receiptKey);
+   if(prior!=null&&(prior.optInt("posted")&(1<<next))!=0){stopLive("この回答は中継済み・自動再送なし");return;}
+   addTarget(pair,receiptKey,next);receiptDone=false;
    if(body.length()>16000){stopLive("回答が長すぎます");return;}
    atBoundary=false;dispatching=true;fill(Participants.next(mask,who));
   }
@@ -1410,7 +1415,11 @@ public final class BrowserActivity extends Activity {
     if("YOU".equals(dispatchAuthor))humanClickIssued=true;
     phase="click";dispatchTo=to;if(!persist())return;
     eval(to,RelayScripts.sendPrepared(to,body,true,checkPreview,attachmentName,attachmentIsImage),clicked->{
-     if(!"sent_click".equals(clicked.optString("status"))){stopLive("送信結果不明 "+clicked.optString("status"));return;}
+     if(!"sent_click".equals(clicked.optString("status"))){
+      String stateAfter=clicked.optString("status");
+      if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";stopLive("送信未実行 "+stateAfter);return;}
+      stopLive("送信結果不明 "+stateAfter);return;
+     }
      acceptedClick(to);
     });
    });
