@@ -493,7 +493,7 @@ public final class BrowserActivity extends Activity {
   }).show();
  }
  private final class Bootstrap{
-  final String name,seed,initialText;final int mask=roomMask;final int[] ais=Participants.tabs(mask);final String[] previous,created={"","","","","",""},answers={"","","","","",""},answerIds={"","","","","",""};final String[] sampleId={"","","","","",""},sampleText={"","","","","",""};final int[] answerStable=new int[NAMES.length];
+  final String name,seed,initialText;final int mask=roomMask;final int[] ais=Participants.tabs(mask);final String[] previous,created={"","","","","",""},answers={"","","","","",""},answerIds={"","","","","",""};final String[] sampleId={"","","","","",""},sampleText={"","","","","",""},sampleUser={"","","","","",""};final int[] answerStable=new int[NAMES.length];
   final String[] seedPost={"","","","","",""},seedThread={"","","","","",""};final int[] blankCount=new int[NAMES.length];final String[] blankUrl={"","","","","",""};String writeUrl="";
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
   String status="常駐サービス起動待ち",lastCheck="未確認";long deadline;GenerationWatch seedWatch;final long began=android.os.SystemClock.elapsedRealtime();int tab=0,stage=0;boolean mutation=false,started=false;final boolean[] posted=new boolean[NAMES.length];
@@ -566,7 +566,7 @@ public final class BrowserActivity extends Activity {
     if(users!=null)for(int i=0;i<users.length();i++)if(seedPost[t].equals(users.optString(i)))oldPresent=true;
     boolean changed=t==1&&posted[t]&&seedThread[t].equals(u)&&PostReceipt.museFirstReplacement(seedPost[t],observed,seed,r.optString("user"),users==null?-1:users.length(),r.optBoolean("museAdjacent"),r.optBoolean("museUnique"),oldPresent);
     if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&(seedIdentity(t,u,observed)||changed)){
-     String id=r.optString("id"),text=r.optString("text");if(t==1||t==3||t==4||t==5){if(id.equals(sampleId[t])&&text.equals(sampleText[t]))answerStable[t]++;else{sampleId[t]=id;sampleText[t]=text;answerStable[t]=1;}if(answerStable[t]<3){later(()->confirm(t),2000);return;}}if(changed){logRelay("NEW 投稿ID更新 Muse / "+seedPost[t]+" -> "+observed);seedPost[t]=observed;}keepPartial(t,u,observed);created[t]=u;answers[t]=r.optString("text");answerIds[t]=r.optString("id");logRelay("NEW 固有URL・初回回答確認 "+displayName(t));
+     String id=r.optString("id"),text=r.optString("text");if(t==1||t==3||t==4||t==5){if(id.equals(sampleId[t])&&text.equals(sampleText[t])&&observed.equals(sampleUser[t]))answerStable[t]++;else{sampleId[t]=id;sampleText[t]=text;sampleUser[t]=observed;answerStable[t]=1;}if(answerStable[t]<3){later(()->confirm(t),2000);return;}}if(changed){logRelay("NEW 投稿ID更新 Muse / "+seedPost[t]+" -> "+observed);seedPost[t]=observed;}keepPartial(t,u,observed);created[t]=u;answers[t]=r.optString("text");answerIds[t]=r.optString("id");logRelay("NEW 固有URL・初回回答確認 "+displayName(t));
      int pos=index(t);if(pos+1<ais.length){int next=ais[pos+1];step(ais.length+2*(pos+1),displayName(next)+" 初回発言を準備中");sendSeed(next);return;}
      step(total()-1,"ARENA・履歴を保存中");
      String key=Participants.key(mask,created);
@@ -1369,7 +1369,9 @@ public final class BrowserActivity extends Activity {
    return false;
   }
   boolean museReplacement(JSONObject r,String marker){
-   return who==1&&receiptDone&&PostReceipt.museReplacement(beforePost,confirmedPost,marker,body,r.optString("user"),
+   JSONArray ids=r.optJSONArray("museUserIds");int priorCount=0;
+   if(ids!=null)for(int i=0;i<ids.length();i++)if(beforePost.equals(ids.optString(i)))priorCount++;
+   return who==1&&receiptDone&&priorCount==1&&PostReceipt.museReplacement(beforePost,confirmedPost,marker,body,r.optString("user"),
     r.optString("musePriorUserId"),r.optBoolean("museAdjacent"),r.optBoolean("museUnique"),museIdPresent(r,confirmedPost));
   }
   void waitReply(boolean initial){
@@ -1676,8 +1678,9 @@ public final class BrowserActivity extends Activity {
    eval(to,RelayScripts.posted(to),p->{
     String marker=p.optString("marker");
     if("posted".equals(p.optString("status"))&&PostReceipt.matches(beforePost,confirmedPost,marker)){
+     if(to==1&&!PostReceipt.sameBody(body,p.optString("user"))){stopLive("前回の送信本文不一致・自動再送なし");return;}
      confirmedPost=marker;logRelay("AUTO 再開・新規投稿ID確認 "+NAMES[to]+" / 再送なし");
-     acceptedClick(to);return;
+     acceptedClick(to);if(to==1&&active()&&!receiptDone)confirmReceipt();return;
     }
     later(()->readRecoveredClick(to,until),1500);
    });
