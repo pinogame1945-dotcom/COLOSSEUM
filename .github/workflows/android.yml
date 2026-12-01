@@ -130,6 +130,11 @@ jobs:
           node tests/claude-fixture.cjs "$RUNNER_TEMP/relay-js/claude-click.js" click
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"
           node tests/long-draft-fixture.cjs "$RUNNER_TEMP/relay-js/long.js"
+          for mode in write check clear click; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 false false "owned-$mode" > "$RUNNER_TEMP/relay-js/owned-$mode.js"
+            node --check "$RUNNER_TEMP/relay-js/owned-$mode.js"
+          done
+          node tests/owned-draft-fixture.cjs "$RUNNER_TEMP/relay-js"
       - name: Test baseline gate (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/baseline-test"
