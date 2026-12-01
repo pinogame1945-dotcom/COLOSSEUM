@@ -344,7 +344,7 @@ final class RelayScripts {
 
  static String write(int tab,String body,boolean send){return writeOwned(tab,body,send,"");}
  static String writeOwned(int tab,String body,boolean send,String token){
-  if(tab==5)return ClaudeScripts.write(body);
+  if(tab==5)return ClaudeScripts.write(body,token);
   if(tab==4)return DeepSeekScripts.write(body);
   if(tab==3)return GrokScripts.write(body);
   return prelude(tab)+"const body="+JSONObject.quote(body)+";const send="+send+";const token="+JSONObject.quote(token)+";"+"""
@@ -403,7 +403,7 @@ final class RelayScripts {
  static String sendPrepared(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage){return sendPreparedOwned(tab,body,click,requireImage,attachmentName,isImage,"");}
  static String sendPreparedOwned(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage,String token){
   if(requireImage&&tab!=0&&tab!=1)throw new IllegalArgumentException("image target");
-  if(tab==5)return ClaudeScripts.send(body,click);
+  if(tab==5)return ClaudeScripts.send(body,click,token);
   if(tab==4)return DeepSeekScripts.send(body,click);
   if(tab==3)return GrokScripts.send(body,click);
   return prelude(tab)+(requireImage?imageGateFunction()+fileGateFunction()+"if(fileGate(scope,"+tab+","+JSONObject.quote(attachmentName)+","+isImage+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";const token="+JSONObject.quote(token)+";"+"""

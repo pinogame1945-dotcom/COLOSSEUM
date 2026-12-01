@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync(process.argv[2],'utf8'),mode=process.argv[3];
 const thread='/chat/12345678-1234-1234-1234-123456789abc';
-function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,missingID=false,multipleButtons=false,disabled=false,latestUser=false,wrongHost=false,paragraphs=null,display='prompt'}={}){
+function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,missingID=false,multipleButtons=false,disabled=false,latestUser=false,wrongHost=false,paragraphs=null,display='prompt',attachment=false}={}){
  let clicked=0;
  function el(attrs={},text='',selectors={}){
   return {isConnected:true,disabled:false,readOnly:false,innerText:text,childNodes:[],getAttribute:k=>Object.hasOwn(attrs,k)?attrs[k]:null,hasAttribute:k=>Object.hasOwn(attrs,k),getClientRects:()=>[{}],querySelectorAll:s=>selectors[s]||[],closest:()=>null,contains:()=>false,focus:()=>{},click:()=>{clicked++}};
@@ -10,7 +10,7 @@ function test({home=false,busy=false,draft='',tail=true,body=true,footer=true,mi
  const composer=el({},'',{'[data-busy],[data-stop-arm]':busy?[el()]:[],'button[data-testid="chat-input-send"]':draft?(multipleButtons?[button,el()]:[button]):[]});
  const editor=el({'data-testid':'chat-input',contenteditable:'true'},draft);editor.closest=s=>s==='[data-composer-card-holder]'?composer:null;
  const pp=(paragraphs||[]).map(({raw,rendered=raw,children=null})=>Object.assign(el({},rendered),{textContent:raw,nodeType:1,tagName:'P',childNodes:children||[{nodeType:3,nodeValue:raw}]}));
- const user=el({'id':'user-stable-1'},display,{'p.whitespace-pre-wrap.break-words':pp});
+ const user=el({'id':'user-stable-1'},display,{'p.whitespace-pre-wrap.break-words':pp,'[data-testid="file-thumbnail"]':attachment?[el()]:[]});
  const response=el(missingID?{}:{id:'assistant-stable-1','data-is-streaming':'false'},'',{'[data-perf-reply-text]':body?[el({},'reply')]:[],'[data-testid="message-actions"]':footer?[el()]:[]});
  const old=el({},'',{'[data-testid="user-message"]':[el({id:'old-user'},'old prompt')]});
  const oldA=el({},'',{'[data-testid="assistant-message"]':[el({id:'old-assistant'},'old reply')]});
@@ -34,6 +34,7 @@ if(mode==='auto'){const r=test().result;assert.equal(r.status,'ok');assert.equal
 if(mode==='write'){assert.equal(status({home:true}),'filled');assert.equal(status({draft:'manual'}),'draft_exists');assert.equal(status({draft:'line 1\nline 2'}),'filled');assert.equal(status({busy:true}),'generating');assert.equal(test().clicked,0);}
 if(mode==='prepared'||mode==='click'){const draft='line 1\nline 2';const r=test({draft});assert.equal(r.result.status,mode==='click'?'sent_click':'send_ready');assert.equal(r.clicked,mode==='click'?1:0);assert.equal(status({draft:'wrong'}),'draft_changed');assert.equal(status({draft,disabled:true}),'send_wait');assert.equal(status({draft,multipleButtons:true}),'send_ambiguous');assert.equal(status({draft,busy:true}),'generating');}
 if(mode==='posted'||mode==='auto'){
+ const card=test({display:'',attachment:true}).result;assert.equal(card.status,mode==='posted'?'posted':'ok');assert.equal(card.userSource,'claude_attachment');assert.equal(card.userId,'user-stable-1');assert.equal(card.attachmentCount,1);
  const raw='【未共有の会話履歴】\n'+('議論の内容 ABC 123\n\n'.repeat(400))+'@Claude';
  const r=test({display:'UI label\n'+raw.replace(/ /g,''),paragraphs:[{raw,rendered:raw.replace(/ /g,'') }]}).result;
  assert.equal(r.user,raw);assert.equal(r.userRaw,raw);assert.equal(r.userStructural,raw);assert.equal(r.userParts,1);assert.equal(r.userSource,'claude_paragraph_raw');assert.notEqual(r.userDisplay,raw);

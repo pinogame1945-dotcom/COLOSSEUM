@@ -128,6 +128,11 @@ jobs:
           node tests/claude-fixture.cjs "$RUNNER_TEMP/relay-js/claude-write.js" write
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 5 false true prepared > "$RUNNER_TEMP/relay-js/claude-click.js"
           node tests/claude-fixture.cjs "$RUNNER_TEMP/relay-js/claude-click.js" click
+          for mode in write ready click foreign; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 5 false false "claude-card-$mode" > "$RUNNER_TEMP/relay-js/card-$mode.js"
+            node --check "$RUNNER_TEMP/relay-js/card-$mode.js"
+          done
+          node tests/claude-card-fixture.cjs "$RUNNER_TEMP/relay-js/card-write.js" "$RUNNER_TEMP/relay-js/card-ready.js" "$RUNNER_TEMP/relay-js/card-click.js" "$RUNNER_TEMP/relay-js/card-foreign.js"
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 true true prepared long > "$RUNNER_TEMP/relay-js/long.js"
           node tests/long-draft-fixture.cjs "$RUNNER_TEMP/relay-js/long.js"
           for mode in write check clear click; do

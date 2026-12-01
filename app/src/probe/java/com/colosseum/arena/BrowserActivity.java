@@ -81,7 +81,7 @@ public final class BrowserActivity extends Activity {
  private String arenaRenderedKey="";
  private final String[] restored=new String[NAMES.length];
  private static final class PendingDraft {
-  final int from,to; final WebView dest; final String url,body,key;long readyUntil;
+  final int from,to; final WebView dest; final String url,body,key;String token="";long readyUntil;
   PendingDraft(int from,int to,WebView dest,String url,String body,String key){this.from=from;this.to=to;this.dest=dest;this.url=url;this.body=body;this.key=key;}
  }
  private final String[] lastInspection=new String[NAMES.length];
@@ -402,7 +402,8 @@ public final class BrowserActivity extends Activity {
   relayHandler.postDelayed(()->{
   if(!relayGuard.valid(ticket))return;
   if(clearing||selected!=to||!top(to,dest)||!targetUrl.equals(dest.getUrl())){relayGuard.releaseBeforeMutation(ticket,key,"origin");stopRelay("target changed before write");return;}
-  trackedEval(to,dest,"MANUAL_FILL",RelayScripts.write(to,body,false),value->{
+  final String token=to==5?java.util.UUID.randomUUID().toString():"";
+  trackedEval(to,dest,"MANUAL_FILL",RelayScripts.writeOwned(to,body,false,token),value->{
    if(isFinishing()||isDestroyed()||!relayGuard.valid(ticket))return;
    disarmRelayTimeout();
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
@@ -411,7 +412,7 @@ public final class BrowserActivity extends Activity {
    if(!sameTarget(to,dest,targetUrl)){stopRelay("target changed after fill");tell("画面が変わりました。入力状態を確認してください。");return;}
    if("filled".equals(state)||"verify_pending".equals(state)){
     final PendingDraft p=new PendingDraft(from,to,dest,targetUrl,body,key);
-    pendingDraft=p;
+    p.token=token;pendingDraft=p;
     if(send){armRelayTimeout(ticket,"send");relayHandler.postDelayed(()->checkPrepared(ticket,p,0),350);}
     else finishPending(p,"入力のみ");
    }else{
@@ -427,6 +428,7 @@ public final class BrowserActivity extends Activity {
  private String relayCounts(JSONObject r){
   String counts=r.has("count")?" / candidates="+r.optInt("count")+" enabled="+r.optInt("enabled",-1)+" scopes="+r.optInt("scopes",-1)+" matching="+r.optInt("matching",-1):"";
   if(r.has("expected"))counts+=" / match="+r.optString("match")+" chars="+r.optInt("expected")+":"+r.optInt("actual")+":"+r.optInt("structural")+" lines="+r.optInt("expectedLines")+":"+r.optInt("actualLines")+":"+r.optInt("structuralLines")+" diffAt="+r.optInt("diffAt");
+  if(r.has("attachmentCount"))counts+=" / cards="+r.optInt("attachmentCount")+" / match="+r.optString("match");
   if(r.has("reason"))counts+=" / reason="+r.optString("reason");
   return counts;
  }
@@ -434,7 +436,7 @@ public final class BrowserActivity extends Activity {
   if(attempt==0)p.readyUntil=android.os.SystemClock.elapsedRealtime()+30000L;
   if(!relayGuard.valid(ticket))return;
   if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed before send");return;}
-  trackedEval(p.to,p.dest,"MANUAL_READY",RelayScripts.sendPrepared(p.to,p.body,false),value->{
+  trackedEval(p.to,p.dest,"MANUAL_READY",RelayScripts.sendPreparedOwned(p.to,p.body,false,false,"",true,p.token),value->{
    if(!relayGuard.valid(ticket)||isFinishing()||isDestroyed())return;
    if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed during check");return;}
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
@@ -444,7 +446,7 @@ public final class BrowserActivity extends Activity {
    }else if("send_ready".equals(state)&&android.os.SystemClock.elapsedRealtime()<=p.readyUntil){
     // Clear resumable state before dispatch: after a possible click, never retry.
     pendingDraft=null;
-    trackedEval(p.to,p.dest,"MANUAL_CLICK",RelayScripts.sendPrepared(p.to,p.body,true),clicked->{
+    trackedEval(p.to,p.dest,"MANUAL_CLICK",RelayScripts.sendPreparedOwned(p.to,p.body,true,false,"",true,p.token),clicked->{
      if(!relayGuard.valid(ticket)||isFinishing()||isDestroyed())return;
      JSONObject sent=relayResult(clicked);String status=sent.optString("status","no_result");
      logRelay("send "+status+relayCounts(sent));
@@ -494,7 +496,7 @@ public final class BrowserActivity extends Activity {
  }
  private final class Bootstrap{
   final String name,seed,initialText;final int mask=roomMask;final int[] ais=Participants.tabs(mask);final String[] previous,created={"","","","","",""},answers={"","","","","",""},answerIds={"","","","","",""};final String[] sampleId={"","","","","",""},sampleText={"","","","","",""},sampleUser={"","","","","",""};final int[] answerStable=new int[NAMES.length];
-  final String[] seedPost={"","","","","",""},seedThread={"","","","","",""};final int[] blankCount=new int[NAMES.length];final String[] blankUrl={"","","","","",""};String writeUrl="";
+  final String[] seedPost={"","","","","",""},seedThread={"","","","","",""};final int[] blankCount=new int[NAMES.length];final String[] blankUrl={"","","","","",""};String writeUrl="",seedDraftToken="";
   final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
   String status="常駐サービス起動待ち",lastCheck="未確認";long deadline;GenerationWatch seedWatch;final long began=android.os.SystemClock.elapsedRealtime();int tab=0,stage=0;boolean mutation=false,started=false;final boolean[] posted=new boolean[NAMES.length];
   int total(){return ais.length*3+1;}int index(int t){return Participants.index(mask,t);}
@@ -538,12 +540,12 @@ public final class BrowserActivity extends Activity {
   void sendSeed(int t){
    tab=t;select(t);update(displayName(t)+" 初回発言を入力中");
    later(()->eval(t,RelayScripts.blank(t),r->{String current=tabs.get(t).get(0).getUrl();if(!"blank".equals(r.optString("status"))||!ThreadLocation.newRoute(t,current)||!blankUrl[t].equals(current)||knownThread(t,current)){finishBootstrap("空のチャットではない、または画面が変化");return;}writeUrl=current;
-    mutation=true;eval(t,RelayScripts.write(t,seed,false),fill->{String state=fill.optString("status");logRelay("NEW 初回入力 "+displayName(t)+" / "+state+relayCounts(fill));if(!"filled".equals(state)&&!"verify_pending".equals(state)){finishBootstrap("初回入力失敗 "+state);return;}later(()->ready(t,0),500);});
+    mutation=true;seedDraftToken=t==5?java.util.UUID.randomUUID().toString():"";eval(t,RelayScripts.writeOwned(t,seed,false,seedDraftToken),fill->{String state=fill.optString("status");logRelay("NEW 初回入力 "+displayName(t)+" / "+state+relayCounts(fill));if(!"filled".equals(state)&&!"verify_pending".equals(state)){finishBootstrap("初回入力失敗 "+state);return;}later(()->ready(t,0),500);});
    }),500);
   }
-  void ready(int t,int attempt){if(attempt==0)deadline=android.os.SystemClock.elapsedRealtime()+30000L;if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}eval(t,RelayScripts.sendPrepared(t,seed,false),r->{if(!"send_ready".equals(r.optString("status"))||android.os.SystemClock.elapsedRealtime()>deadline){if(android.os.SystemClock.elapsedRealtime()<deadline&&"send_wait".equals(r.optString("status"))){later(()->ready(t,attempt+1),1000);return;}finishBootstrap("初回送信準備失敗 "+r.optString("status"));return;}
+  void ready(int t,int attempt){if(attempt==0)deadline=android.os.SystemClock.elapsedRealtime()+30000L;if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}eval(t,RelayScripts.sendPreparedOwned(t,seed,false,false,"",true,seedDraftToken),r->{if(!"send_ready".equals(r.optString("status"))||android.os.SystemClock.elapsedRealtime()>deadline){if(android.os.SystemClock.elapsedRealtime()<deadline&&"send_wait".equals(r.optString("status"))){later(()->ready(t,attempt+1),1000);return;}finishBootstrap("初回送信準備失敗 "+r.optString("status"));return;}
    if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}
-   eval(t,RelayScripts.sendPrepared(t,seed,true),clicked->{if(!"sent_click".equals(clicked.optString("status"))){finishBootstrap("初回送信状態不明 "+clicked.optString("status"));return;}logRelay("NEW 初回送信 "+displayName(t));step(ais.length+2*index(t)+1,displayName(t)+" 投稿・回答確認中");seedWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());later(()->confirm(t),1000);});
+   eval(t,RelayScripts.sendPreparedOwned(t,seed,true,false,"",true,seedDraftToken),clicked->{if(!"sent_click".equals(clicked.optString("status"))){finishBootstrap("初回送信状態不明 "+clicked.optString("status"));return;}logRelay("NEW 初回送信 "+displayName(t));step(ais.length+2*index(t)+1,displayName(t)+" 投稿・回答確認中");seedWatch=new GenerationWatch(android.os.SystemClock.elapsedRealtime());later(()->confirm(t),1000);});
   });}
   boolean freshUrl(int t,String u){return ThreadLocation.createdRoute(t,u)&&!u.equals(previous[t])&&!knownThread(t,u);}
   boolean seedIdentity(int t,String u,String marker){return freshUrl(t,u)&&(seedThread[t].isEmpty()||seedThread[t].equals(u))&&PostReceipt.first(seedPost[t],marker);}
@@ -1240,7 +1242,7 @@ public final class BrowserActivity extends Activity {
  }
  private final class LiveRelay {
   final WebView[] pages;final String[] urls;final int first,limit,mask;final String pair;
-  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="",recoveringDraftToken="";long sendReadyUntil=0;
+  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="",recoveringDraftToken="",claudeDraftToken="";long sendReadyUntil=0;
   final HumanQueue queue=new HumanQueue();final java.util.ArrayList<String> deliveryKeys=new java.util.ArrayList<>(),requestKeys=new java.util.ArrayList<>();boolean teachRules=false;
   boolean pauseRequested=false,atBoundary=false,dispatching=false,humanClickIssued=false;
    int humanWaitFrom=-1;
@@ -1258,7 +1260,7 @@ public final class BrowserActivity extends Activity {
   boolean checkpoint(){
    try{
     JSONObject o=new JSONObject().put("engineVersion",37).put("flow",flow.snapshot()).put("pendingHumans",pendingHumans).put("dispatchKind",dispatchKind).put("phase",phase).put("humanWaitFrom",humanWaitFrom).put("mask",mask).put("first",first).put("who",who).put("to",dispatchTo).put("limit",limit).put("sent",sent)
-     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("body",body)
+     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("body",body).put("claudeDraftToken",claudeDraftToken)
      .put("imagePending",imagePending).put("directAttachment",directAttachment).put("attachmentName",attachmentName).put("attachmentIsImage",attachmentIsImage)
      .put("queueText",queue.text()).put("queueTarget",queue.target()).put("queueUntouched",queue.untouched());
     JSONArray ids=new JSONArray(),users=new JSONArray(),pending=new JSONArray();
@@ -1275,7 +1277,7 @@ public final class BrowserActivity extends Activity {
    if(o.optInt("engineVersion")!=37)throw new JSONException("旧通信仕様・新規開始が必要");flow.restore(o.optJSONObject("flow"));JSONArray pendingNormal=o.optJSONArray("pendingHumans");if(pendingNormal!=null)pendingHumans=pendingNormal;dispatchKind=o.optString("dispatchKind");
    phase=o.getString("phase");humanWaitFrom=o.optInt("humanWaitFrom",-1);who=o.getInt("who");dispatchTo=o.optInt("to",-1);sent=finished?0:o.getInt("sent");
    if(o.getInt("mask")!=mask||!Participants.has(mask,first)||!Participants.has(mask,who)||sent<0||limit<0||!java.util.Arrays.asList("initial","boundary","dispatch","click","wait","human_wait").contains(phase)||(("dispatch".equals(phase)||"click".equals(phase))&&!Participants.has(mask,dispatchTo)))throw new JSONException("resume state");
-   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");
+   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");claudeDraftToken=o.optString("claudeDraftToken");
    imagePending=o.optInt("imagePending");directAttachment=o.optBoolean("directAttachment");attachmentName=o.optString("attachmentName");attachmentIsImage=o.optBoolean("attachmentIsImage",true);
    JSONArray ids=o.getJSONArray("ids"),users=o.getJSONArray("users"),q=o.getJSONArray("queue");
    if(ids.length()<5||users.length()<5||Participants.has(mask,5)&&(ids.length()<6||users.length()<6))throw new JSONException("resume IDs");
@@ -1464,7 +1466,7 @@ public final class BrowserActivity extends Activity {
    if(job==null){stopLive("配送要求なし・自動再送なし");return false;}
    int to=job.to;String request=job.primary();JSONObject event=ArenaHistory.find(a,request);
    if(event==null){stopLive("発言履歴なし");return false;}
-   dispatchAuthor=event.optString("author");dispatchKind=job.kind;recoveringDraftToken="";
+   dispatchAuthor=event.optString("author");dispatchKind=job.kind;recoveringDraftToken="";claudeDraftToken="";
    teachRules=(getSharedPreferences("mention_rules_v3",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
    MentionRouting.Delivery d=DeliveryEngine.conversationEnvelope(a,job,teachRules,mask);
    
@@ -1590,7 +1592,7 @@ public final class BrowserActivity extends Activity {
    void prepareDestinationDraft(int to){
      if(!persist())return;
      if(restoredRun){
-      eval(to,RelayScripts.sendPrepared(to,body,false),prepared->{
+      eval(to,RelayScripts.sendPreparedOwned(to,body,false,false,"",true,to==5?claudeDraftToken:""),prepared->{
        String stateNow=prepared.optString("status");
        if("send_ready".equals(stateNow)||"send_wait".equals(stateNow)){
          restoredRun=false;
@@ -1598,6 +1600,8 @@ public final class BrowserActivity extends Activity {
           eval(to,RelayScripts.ownedDraft(proof.optString("token"),body,false),checked->{if(!"draft_owned".equals(checked.optString("status"))){stopLive("再開下書き所有未確認・公式画面で確認");return;}recoveringDraftToken=proof.optString("token");readyToSend(to,0);});return;}
          readyToSend(to,0);return;}
        if(!"draft_changed".equals(stateNow)){stopLive("再開下書き確認失敗 "+stateNow);return;}
+       if(to==5&&prepared.optString("reason").startsWith("unowned_attachment")){stopLive("Claude 既存カードの所有未確認・公式画面で削除後START");return;}
+       if(to==5&&prepared.optString("reason").startsWith("attachment_")){stopLive("Claude 添付カード変化・公式画面で確認");return;}
        restoredRun=false;writeDraft(to);
       });return;
      }
@@ -1624,7 +1628,8 @@ public final class BrowserActivity extends Activity {
    }
    void writeFreshDraft(int to){
     recoveringDraftToken="";
-     final String token=to==0&&imagePending==0?java.util.UUID.randomUUID().toString():"";
+     if(to==5&&claudeDraftToken.isEmpty()){claudeDraftToken=java.util.UUID.randomUUID().toString();if(!persist())return;}
+     final String token=to==5?claudeDraftToken:to==0&&imagePending==0?java.util.UUID.randomUUID().toString():"";
     eval(to,RelayScripts.writeOwned(to,body,false,token),r->{
      logRelay("AUTO fill "+NAMES[to]+" / "+r.optString("status")+relayCounts(r));
      if(!"filled".equals(r.optString("status"))&&!"verify_pending".equals(r.optString("status"))){stopLive("入力失敗 "+r.optString("status"));return;}
@@ -1637,7 +1642,7 @@ public final class BrowserActivity extends Activity {
    final boolean requireImage=(imagePending&(1<<to))!=0;
     if(requireImage&&!"YOU".equals(dispatchAuthor)){stopLive("添付付き発言の送信順序不一致");return;}
     final boolean checkPreview=requireImage&&!directAttachment;
-    eval(to,RelayScripts.sendPrepared(to,body,false,checkPreview,attachmentName,attachmentIsImage),r->{
+    eval(to,RelayScripts.sendPreparedOwned(to,body,false,checkPreview,attachmentName,attachmentIsImage,to==5?claudeDraftToken:""),r->{
     String state=r.optString("status");
     if(requireImage&&directAttachment&&"send_wait".equals(state)&&android.os.SystemClock.elapsedRealtime()<sendReadyUntil){if(attempt==0||attempt%10==0)update(NAMES[to]+" 送信ボタン待ち");later(()->readyToSend(to,attempt+1),1000);return;}
     if(("send_wait".equals(state)||checkPreview&&"attachment_not_ready".equals(state))&&android.os.SystemClock.elapsedRealtime()<sendReadyUntil){if(attempt%5==0)update(NAMES[to]+" 送信ボタン待ち");later(()->readyToSend(to,attempt+1),1000);return;}
@@ -1647,7 +1652,7 @@ public final class BrowserActivity extends Activity {
     phase="click";dispatchTo=to;if(!persist())return;
      final JSONObject previousProof=to==0?draftProof():null;
      if(to==0&&!forgetDraftProof()){phase="dispatch";stopLive("下書き記録保存失敗・クリックなし");return;}
-    eval(to,RelayScripts.sendPreparedOwned(to,body,true,checkPreview,attachmentName,attachmentIsImage,recoveringDraftToken),clicked->{
+    eval(to,RelayScripts.sendPreparedOwned(to,body,true,checkPreview,attachmentName,attachmentIsImage,to==5?claudeDraftToken:recoveringDraftToken),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){
       String stateAfter=clicked.optString("status");
       if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";if(previousProof!=null&&proofMatches(previousProof))draftPrefs().edit().putString(pair,previousProof.toString()).commit();stopLive("送信未実行 "+stateAfter+relayCounts(clicked));return;}

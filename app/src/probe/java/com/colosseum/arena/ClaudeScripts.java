@@ -48,8 +48,9 @@ final class ClaudeScripts {
    return a.some(x=>x===null)?null:a.join('');
   };
   const tree=parts.map(plain),struct=parts.length&&tree.every(x=>x!==null)?norm(tree.join('\\n')):'';
-  const text=raw||struct||rendered||display;
-  return text?{user:text,userId:id,userRaw:raw,userParagraph:rendered,userStructural:struct,userDisplay:display,userSource:raw?'claude_paragraph_raw':'claude_user_message',userCount:1,userParts:parts.length}:null;
+  const attachments=list(u,'[data-testid="file-thumbnail"]').length;
+  const text=raw||struct||rendered||display||(attachments?'[添付カード '+attachments+'件・本文未検証]':'');
+  return text?{user:text,userId:id,userRaw:raw,userParagraph:rendered,userStructural:struct,userDisplay:display,userSource:attachments&&!raw&&!struct&&!rendered?'claude_attachment':raw?'claude_paragraph_raw':'claude_user_message',userCount:1,userParts:parts.length,attachmentCount:attachments}:null;
  };
  const busy=()=>!!(scope&&list(scope,'[data-busy],[data-stop-arm]').length||log&&list(log,'[data-testid="assistant-message"][data-busy],[data-testid="assistant-message"][data-is-streaming="true"]').length);
  const orderOK=()=>log&&getComputedStyle(log).flexDirection!=='column-reverse';
@@ -69,12 +70,40 @@ final class ClaudeScripts {
  const draftMatch=body=>{const expected=editorNorm(body),raw=editorNorm(editor?.innerText),struct=editor?paragraphText(editor):null;
   return !!expected&&(raw===expected||struct!==null&&editorNorm(struct)===expected);
  };
+ // Card ownership is scoped to one approved write in this document. No hidden
+ // app state, network calls or thumbnail-content assumptions.
+ const cards=()=>scope?list(scope,'[data-testid="file-thumbnail"]'):[];
+ const emptyEditor=()=>!editorNorm(editor?.innerText)&&!editorNorm(editor?.textContent);
+ const proof=(token,body)=>{
+  const p=window.__colosseumClaudeDraft;
+  return token&&p&&p.token===token&&p.body===body&&p.path===location.pathname&&!p.used?p:null;
+ };
+ const observeCard=p=>{
+  if(p.invalid)return;
+  const a=cards();
+  if(a.length>1||p.card&&(a.length!==1||a[0]!==p.card)){p.invalid=true;return;}
+  if(a.length===1)p.card=a[0];
+ };
+ const draftState=(token,body)=>{
+  const a=cards(),p=proof(token,body);
+  if(a.length){
+   if(!p)return {status:'draft_changed',reason:'unowned_attachment',attachmentCount:a.length};
+   observeCard(p);
+   if(p.invalid||a.length!==1||a[0]!==p.card||!emptyEditor())return {status:'draft_changed',reason:'attachment_changed',attachmentCount:a.length};
+   // Claude converted our input into its own paste card. The bytes are not visible.
+   return {status:'verified',match:'owned_paste_card',attachmentCount:1};
+  }
+  if(p){observeCard(p);if(p.invalid)return {status:'draft_changed',reason:'attachment_removed'};}
+  if(draftMatch(body))return {status:'verified',match:'display',attachmentCount:0};
+  if(p&&emptyEditor())return {status:'send_wait',reason:'paste_conversion_pending',attachmentCount:0};
+  return {status:'draft_changed',reason:'text_mismatch',attachmentCount:0};
+ };
  const generationStatus=()=>({status:'generating'});
  """+body+"})()";}
  static String blank(){return run("""
  if(document.readyState!=='complete'||!editor||!scope)return {status:'not_ready',reason:'composer_missing'};
  if(!home||busy())return {status:'not_blank',reason:'not_new_route'};
- if(norm(editor.innerText))return {status:'not_blank',reason:'draft_exists'};
+ if(norm(editor.innerText)||cards().length)return {status:'not_blank',reason:'draft_exists'};
  const turns=document.querySelectorAll('[data-testid="transcript-row"],[data-testid="user-message"],[data-testid="assistant-message"]').length;
  return turns?{status:'not_blank',reason:'existing_messages',turns}:{status:'blank',turns:0,editors:1};
  """);}
@@ -115,24 +144,40 @@ final class ClaudeScripts {
  const text=b.map(x=>norm(x.innerText)).filter(Boolean).join('\\n\\n');
  return text?{status:'ok',kind:'candidate',id,text,...u,lastRole:'assistant',turns:n}:{status:'no_reply'};
  """);}
- static String write(String value){return run("const body="+JSONObject.quote(value)+";"+"""
+ static String write(String value,String owner){return run("const body="+JSONObject.quote(value)+";const token="+JSONObject.quote(owner)+";"+"""
  if(!editor||!scope||!home&&!thread)return {status:'composer_missing'};
  if(busy())return {status:'generating'};
+ if(cards().length||proof(token,body)){
+  const s=draftState(token,body);
+  return s.status==='verified'?{...s,status:'filled'}:s.status==='send_wait'?{...s,status:'verify_pending'}:s;
+ }
  if(draftMatch(body))return {status:'filled',match:'existing'};
- if(norm(editor.innerText))return {status:'draft_exists'};
+ if(!emptyEditor())return {status:'draft_exists'};
+ if(token){
+  const old=window.__colosseumClaudeDraft;old?.observer?.disconnect();
+  const p={token,body,path:location.pathname,card:null,invalid:false,used:false};
+  window.__colosseumClaudeDraft=p;
+  if(typeof MutationObserver!=='undefined'){
+   p.observer=new MutationObserver(()=>{if(!p.used)observeCard(p);});
+   p.observer.observe(scope,{childList:true,subtree:true});
+  }
+ }
  editor.focus();
  const range=document.createRange();range.selectNodeContents(editor);range.collapse(false);
  const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
  document.execCommand('insertText',false,body);
- return {status:editor.isConnected&&draftMatch(body)?'filled':'verify_pending'};
+ const p=proof(token,body);if(p)observeCard(p);
+ const s=draftState(token,body);
+ return s.status==='verified'?{...s,status:'filled'}:{...s,status:'verify_pending'};
  """);}
- static String send(String value,boolean click){return run("const body="+JSONObject.quote(value)+";const click="+click+";"+"""
+ static String send(String value,boolean click,String owner){return run("const body="+JSONObject.quote(value)+";const click="+click+";const token="+JSONObject.quote(owner)+";"+"""
  if(!editor||!scope||!home&&!thread)return {status:'composer_missing'};
  if(busy())return {status:'generating'};
- if(!draftMatch(body))return {status:'draft_changed'};
+ const s=draftState(token,body);if(s.status!=='verified')return s;
  const buttons=list(scope,'button[data-testid="chat-input-send"]');
  if(buttons.length>1)return {status:'send_ambiguous'};
- const e=buttons[0];if(!usable(e))return {status:'send_wait'};
- if(click)e.click();return {status:click?'sent_click':'send_ready',count:1,enabled:1,match:'display'};
+ const e=buttons[0];if(!usable(e))return {...s,status:'send_wait'};
+ if(click){const p=proof(token,body);if(p){p.used=true;p.observer?.disconnect();}e.click();}
+ return {...s,status:click?'sent_click':'send_ready',count:1,enabled:1};
  """);}
 }
