@@ -1166,6 +1166,9 @@ public final class BrowserActivity extends Activity {
     if(useResume[0]){try{live.restore(saved,finished);}catch(Exception e){live=null;tell("再開記録を復元できません。新規開始を選択してください");return;}}
     if(human!=null){int chosen=humanTargets(human,target,mask,imageRun);if(!live.queue.offerTargets(human,chosen,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}}
      if(!useResume[0]&&(hasSaved||human!=null)){
+      // Explicit replacement: prevent a discarded click/wait checkpoint from
+      // becoming resumable if the following history/checkpoint write fails.
+      if(hasSaved&&!getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(pair).commit()){live=null;tell("前回の再開記録を終了できません");return;}
       try{JSONArray a=history(pair);int n=MentionRouting.abandonPrevious(a);if(!saveHistory(pair,a)){live=null;tell("旧配送要求の終了保存に失敗");return;}logRelay("AUTO 新規開始・旧配送要求終了 "+n+" / 会話履歴保持");}
       catch(JSONException e){live=null;tell("旧配送要求の終了に失敗");return;}
      }
