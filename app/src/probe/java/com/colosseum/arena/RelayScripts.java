@@ -394,12 +394,13 @@ final class RelayScripts {
  // One check per invocation; Java owns the bounded wait and issues at most one click.
  static String sendPrepared(int tab,String body,boolean click){return sendPrepared(tab,body,click,false);}
  static String sendPrepared(int tab,String body,boolean click,boolean requireImage){return sendPrepared(tab,body,click,requireImage,"",true);}
- static String sendPrepared(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage){
+ static String sendPrepared(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage){return sendPreparedOwned(tab,body,click,requireImage,attachmentName,isImage,"");}
+ static String sendPreparedOwned(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage,String token){
   if(requireImage&&tab!=0&&tab!=1)throw new IllegalArgumentException("image target");
   if(tab==5)return ClaudeScripts.send(body,click);
   if(tab==4)return DeepSeekScripts.send(body,click);
   if(tab==3)return GrokScripts.send(body,click);
-  return prelude(tab)+(requireImage?imageGateFunction()+fileGateFunction()+"if(fileGate(scope,"+tab+","+JSONObject.quote(attachmentName)+","+isImage+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
+  return prelude(tab)+(requireImage?imageGateFunction()+fileGateFunction()+"if(fileGate(scope,"+tab+","+JSONObject.quote(attachmentName)+","+isImage+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";const token="+JSONObject.quote(token)+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const fields=list(scope,editorSelector).filter(usable);
@@ -407,6 +408,7 @@ final class RelayScripts {
    const el=fields[0];
    const check=inspectDraft(el,body);
    if(check.match==='none')return {status:'draft_changed',...check};
+   if(token){const p=window.__colosseumOwnedDraft;if(!p||!p.valid||p.token!==token||p.el!==el)return {status:'draft_changed',reason:'ownership_changed',...check};}
    const candidates=list(scope,'button').filter(e=>/^(send|send message|送信|メッセージを送信)$/i.test(label(e))||e.getAttribute('data-testid')==='send-button');
    const enabled=candidates.filter(usable);
    if(candidates.length>1||enabled.length>1)return {status:'send_ambiguous',count:candidates.length,enabled:enabled.length};
