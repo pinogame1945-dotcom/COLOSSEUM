@@ -71,6 +71,30 @@ public final class MentionRoutingTest {
   JSONObject fresh=msg("fresh","ChatGPT","new request\n@モガドール");multi.put(fresh);MentionRouting.plan(fresh,mask);
   eq(MentionRouting.pending(multi,mask).to,1);eq(MentionRouting.pending(multi,mask).event.optString("id"),"fresh");
   yes(MentionRouting.delivery(multi,"fresh",1,false,mask).body.contains("old human request"));
-  System.out.println("PASS mention routing and per-recipient context ledger + delivery lifecycle");
+  // Standalone final-line controls; no action from examples or fenced text.
+  eq(MentionRouting.control("判断してください\n@YOU"),MentionRouting.YOU);
+  eq(MentionRouting.control("結論\n@stop"),MentionRouting.STOP);
+  eq(MentionRouting.control("本文中の @STOP"),MentionRouting.NONE);
+  eq(MentionRouting.control("例\n~~~\n@STOP"),MentionRouting.NONE);
+  eq(MentionRouting.control("例\n@YOU\n本文"),MentionRouting.NONE);
+  eq(MentionRouting.control("結論\n@YOU @Claude @STOP"),MentionRouting.STOP);
+  eq(MentionRouting.targets("完了\n@ALL @STOP",mask,0),0);
+  eq(MentionRouting.targets("確認\n@YOU @Claude",mask,0),32);
+  eq(MentionRouting.targets("確認\n@YOU @ALL",mask,0),34);
+  eq(MentionRouting.targets("確認\n@YOU",mask,0),0);
+  JSONArray ctrl=new JSONArray();
+  JSONObject question=msg("ask","ChatGPT","判断\n@YOU @Claude");ctrl.put(question);MentionRouting.plan(question,mask);
+  eq(MentionRouting.pendingControl(ctrl,mask,MentionRouting.YOU),question);
+  eq(MentionRouting.controlJob(question,mask).to,5);
+  ArenaHistory.target(ctrl,"ask",5);MentionRouting.confirm(ctrl,java.util.List.of("ask"),"ask",5);
+  yes(MentionRouting.controlJob(question,mask)==null);
+  MentionRouting.consumeControl(question);yes(MentionRouting.pendingControl(ctrl,mask,MentionRouting.YOU)==null);
+  MentionRouting.plan(question,mask);yes(MentionRouting.pendingControl(ctrl,mask,MentionRouting.YOU)==null);
+  JSONObject stop=msg("stop","Claude","結論\n@STOP @ALL");ctrl.put(stop);MentionRouting.plan(stop,mask);
+  eq(MentionRouting.pendingControl(ctrl,mask,MentionRouting.STOP),stop);yes(MentionRouting.controlJob(stop,mask)==null);
+  MentionRouting.consumeControl(stop);MentionRouting.abandonPrevious(ctrl);
+  yes(MentionRouting.pendingControl(ctrl,mask,MentionRouting.STOP)==null);eq(ctrl.length(),2);
+  yes(MentionRouting.rules(mask).contains("@STOP"));yes(MentionRouting.rules(mask).contains("@YOU"));
+  System.out.println("PASS mention routing, delivery lifecycle and control mentions");
  }
 }
