@@ -33,7 +33,8 @@ public final class BrowserActivity extends Activity {
  private FlightRecorder flight;
  private Button browserStop;
  private PendingDraft pendingDraft;
- private LiveRelay live;
+ private LiveRelay live; // Selected runtime; phase 1 still admits one live UI session.
+ private final ArenaRunRegistry<LiveRelay> arenaRuns=new ArenaRunRegistry<>();
  private TextView autoStatus;
  private FrameLayout shell;
  private LinearLayout arenaPanel,arenaMessages;
@@ -1170,6 +1171,11 @@ public final class BrowserActivity extends Activity {
   try{return new JSONObject(getSharedPreferences("relay_resume_v1",MODE_PRIVATE).getString(pair,"{}"));}
   catch(JSONException e){return new JSONObject();}
  }
+ private String[] runThreadKeys(int mask,String[] urls){
+  int[] ais=Participants.tabs(mask);String[] keys=new String[ais.length];
+  for(int i=0;i<ais.length;i++){int ai=ais[i];String url=ThreadLocation.safe(ai,urls[ai]);if(url.isEmpty()&&ThreadLocation.liveOnly(ai,urls[ai]))url=urls[ai];keys[i]=ArenaRunRegistry.threadKey(ai,url);}
+  return keys;
+ }
  private void startLive(){startLive(null,-1);}
  private void startLive(String human,int target){startLive(human,target,false);}
  private void startLive(String human,int target,boolean approvedImage){
@@ -1189,7 +1195,9 @@ public final class BrowserActivity extends Activity {
   final boolean[] useResume={resume};
   Runnable launch=()->{
     if(live!=null||bootstrap!=null||relaying||inspecting||clearing||mask!=roomMask||!pair.equals(pairKey())||(imageRun?!imageSendAllowed():attachments.busy()))return;for(int ai:Participants.tabs(mask))if(!top(ai,pages[ai])||!urls[ai].equals(pages[ai].getUrl()))return;
-    int freshLimit=rounds==0?0:rounds*Integer.bitCount(mask);
+    final String[] endpoints=runThreadKeys(mask,urls);
+     if(!arenaRuns.canClaim(pair,endpoints)){tell("ARENAまたは会話スレッドが実行中です");return;}
+     int freshLimit=rounds==0?0:rounds*Integer.bitCount(mask);
     int savedLimit=saved.optInt("limit",freshLimit),savedSent=saved.optInt("sent",0);
     boolean finished=useResume[0]&&savedLimit>0&&savedSent>=savedLimit&&("boundary".equals(saved.optString("phase"))||"human_wait".equals(saved.optString("phase")));
     live=new LiveRelay(pages,urls,useResume[0]?saved.optInt("first",from):from,pair,useResume[0]&&!finished?savedLimit:freshLimit,mask);
@@ -1204,8 +1212,8 @@ public final class BrowserActivity extends Activity {
       try{JSONArray a=history(pair);int n=MentionRouting.abandonPrevious(a);DeliveryEngine.cancelClosed(a,mask);if(!saveHistory(pair,a)){live=null;tell("旧配送要求の終了保存に失敗");return;}logRelay("AUTO 新規開始・旧配送要求終了 "+n+" / 会話履歴保持");}
       catch(JSONException e){live=null;tell("旧配送要求の終了に失敗");return;}
      }
-     if(human!=null){if(chosen==0){if(!live.addNormal(human)){live=null;tell("発言予約失敗");return;}}else{live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,chosen);}arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
-    try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
+     if(human!=null){if(chosen==0){if(!live.addNormal(human)){live=null;tell("発言予約失敗");return;}}else{live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,chosen);}arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}if(!arenaRuns.claim(pair,live,endpoints)){live=null;tell("ARENA実行権の取得に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
+    try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)run.stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
    };
   if(approvedImage){if(imageRun)launch.run();return;}
   AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
@@ -1216,10 +1224,11 @@ public final class BrowserActivity extends Activity {
  }
  void liveServiceReady(){if(bootstrap!=null)bootstrap.begin();else if(live!=null)live.begin();}
  void liveServiceStopped(){if(bootstrap!=null)finishBootstrap("常駐サービス停止");else if(live!=null)stopLive("常駐サービス停止");}
- private void stopLive(String why){
-  LiveRelay old=live;if(old==null)return;
+ private void stopLive(String why){stopLive(live,why);}
+ private void stopLive(LiveRelay old,String why){
+  if(old==null||old!=live||!arenaRuns.owns(old.pair,old))return;
   boolean saved=old.checkpoint();
-  live=null;old.handler.removeCallbacksAndMessages(null);
+  arenaRuns.release(old.pair,old);live=null;old.handler.removeCallbacksAndMessages(null);
   autoStatus.setVisibility(View.GONE);autoStatus.setText("AUTO: "+why+" / "+old.progress());
   logRelay("AUTO STOP "+why+" / "+old.progress());
   lastAutoOutcome=why+" / "+old.progress();if(old.imagePending!=0){lastAutoOutcome+=" / 添付付き未送信または結果不明あり。公式画面の添付と下書きを確認";tell("添付付き送信が未完了です。再送前に公式画面を確認してください");}
@@ -1297,7 +1306,8 @@ public final class BrowserActivity extends Activity {
   boolean persist(){if(checkpoint())return true;stopLive("再開記録保存失敗・送信停止");return false;}
   int remaining(){return limit==0?Integer.MAX_VALUE:Math.max(0,limit-sent);}
   String progress(){return sent+"/"+(limit==0?"∞":Integer.toString(limit));}
-  boolean active(){return live==this&&!isFinishing()&&!isDestroyed();}
+  boolean active(){return live==this&&arenaRuns.owns(pair,this)&&!isFinishing()&&!isDestroyed();}
+   void stopLive(String why){BrowserActivity.this.stopLive(this,why);}
   boolean valid(){
    if(!active())return false;
    for(int i:Participants.tabs(mask))if(!top(i,pages[i])||!urls[i].equals(pages[i].getUrl())||!relayOrigin(i,pages[i].getUrl())){stopLive("会話変更");return false;}

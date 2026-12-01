@@ -2,7 +2,7 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/v038-arena-runtime-ownership]
 permissions:
   contents: read
 concurrency:
@@ -51,6 +51,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/session-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/session-test" app/src/probe/java/com/colosseum/arena/ThreadLocation.java app/src/probe/java/com/colosseum/arena/HumanQueue.java app/src/probe/java/com/colosseum/arena/Participants.java app/src/probe/java/com/colosseum/arena/RelayGuard.java tests/SessionTest.java
           java -cp "$RUNNER_TEMP/session-test" com.colosseum.arena.SessionTest
+      - name: Test arena runtime ownership (JVM)
+        run: |
+          mkdir -p "$RUNNER_TEMP/arena-runtime-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/arena-runtime-test" app/src/probe/java/com/colosseum/arena/ArenaRunRegistry.java tests/ArenaRunRegistryTest.java
+          java -cp "$RUNNER_TEMP/arena-runtime-test" com.colosseum.arena.ArenaRunRegistryTest
       - name: Test arena history (JVM mock JSON)
         run: |
           mkdir -p "$RUNNER_TEMP/history-test"
@@ -175,6 +180,7 @@ jobs:
             node --check "$RUNNER_TEMP/dom-test/inspect-$mode.js"
           done
       - name: Prepare permanent signing key
+        if: github.ref == 'refs/heads/main'
         id: signing
         env:
           SIGN_BUNDLE: ${{ secrets.COLOSSEUM_SIGNING_BUNDLE }}
