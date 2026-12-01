@@ -457,6 +457,38 @@ final class RelayScripts {
    return {status:'draft_clear_requested',bodyMatch};
    """+"})()";
  }
+ // ARENA text delivery: START authorizes replacing the current GPT text draft.
+ // Replace the entire selection immediately before clicking, in one DOM task.
+ // No ownership token or exact paragraph reconstruction is required.
+ static String replaceAndSendGpt(String body){
+  return prelude(0)+"const body="+JSONObject.quote(body)+";"+"""
+   if(!scope)return {status:'composer_missing'};
+   if(busy())return {status:'generating'};
+   const fields=list(scope,editorSelector).filter(usable);
+   if(fields.length!==1)return {status:'composer_ambiguous',count:fields.length};
+   const el=fields[0];
+   if(!el.isContentEditable||!norm(body))return {status:'input_failed'};
+   const attachments=()=>list(scope,'img,[data-testid*="attachment"],[data-testid*="file-preview"]').length;
+   if(attachments())return {status:'attachment_present'};
+   const previous=norm(el.innerText).length;
+   el.focus();
+   const range=document.createRange();range.selectNodeContents(el);
+   const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+   const inserted=document.execCommand('insertText',false,body);
+   if(!inserted)return {status:'input_failed',reason:'insertText_rejected'};
+   const after=list(scope,editorSelector).filter(usable);
+   if(!el.isConnected||after.length!==1||after[0]!==el||!norm(el.innerText))return {status:'send_wait',reason:'editor_settling'};
+   if(busy())return {status:'generating'};
+   if(attachments())return {status:'attachment_present'};
+   const candidates=list(scope,'button').filter(e=>/^(send|send message|送信|メッセージを送信)$/i.test(label(e))||e.getAttribute('data-testid')==='send-button');
+   const enabled=candidates.filter(usable);
+   const metrics={previous,expected:body.length,actual:norm(el.innerText).length};
+   if(candidates.length>1||enabled.length>1)return {status:'send_ambiguous',count:candidates.length,enabled:enabled.length,...metrics};
+   if(enabled.length!==1)return {status:'send_wait',count:candidates.length,enabled:enabled.length,...metrics};
+   enabled[0].click();
+   return {status:'sent_click',count:1,enabled:1,...metrics};
+   """+"})()";
+ }
  // One check per invocation; Java owns the bounded wait and issues at most one click.
  static String sendPrepared(int tab,String body,boolean click){return sendPrepared(tab,body,click,false);}
  static String sendPrepared(int tab,String body,boolean click,boolean requireImage){return sendPrepared(tab,body,click,requireImage,"",true);}

@@ -148,6 +148,9 @@ jobs:
           java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 false true gpt-long-50k > "$RUNNER_TEMP/relay-js/gpt-long-50k.js"
           node --check "$RUNNER_TEMP/relay-js/gpt-long-50k.js"
           node tests/gpt-long-50k-fixture.cjs "$RUNNER_TEMP/relay-js/gpt-long-50k.js"
+          java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 false true gpt-direct-replace > "$RUNNER_TEMP/relay-js/gpt-direct-replace.js"
+          node --check "$RUNNER_TEMP/relay-js/gpt-direct-replace.js"
+          node tests/gpt-direct-replace-fixture.cjs "$RUNNER_TEMP/relay-js/gpt-direct-replace.js"
       - name: Test baseline gate (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/baseline-test"

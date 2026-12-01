@@ -1210,7 +1210,7 @@ public final class BrowserActivity extends Activity {
    };
   if(approvedImage){if(imageRun)launch.run();return;}
   AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
-   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(resume?"前回の中継状態から再開します。送信結果が不明な場合は照合のみ行い再送しません。":human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+(hasSaved&&!resume?"。前回の再開記録と未完了の配送要求を終了します。会話履歴は保持します。未確認の投稿・下書きは公式画面で確認してください":"")+"。"+(rounds==0?"STOPまで（異常時停止）":"設定上限 "+(rounds*Integer.bitCount(mask))+"送信")+"。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
+   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(resume?"前回の中継状態から再開します。送信結果が不明な場合は照合のみ行い再送しません。":human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+(hasSaved&&!resume?"。前回の再開記録と未完了の配送要求を終了します。会話履歴は保持します。未確認の投稿・下書きは公式画面で確認してください":"")+"。"+(rounds==0?"STOPまで（異常時停止）":"設定上限 "+(rounds*Integer.bitCount(mask))+"送信")+"。ChatGPTへの自動テキスト中継では既存の入力欄を最新の中継文で置換します。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
    .setNegativeButton("取消",null).setPositiveButton(resume?"再開":"START",(d,i)->launch.run());
   if(resume)dialog.setNeutralButton("新規開始",(d,i)->new AlertDialog.Builder(this).setMessage("前回の再開記録と未完了の配送要求を終了します。会話履歴は保持します。未確認の投稿や下書きは公式画面で確認してください。").setNegativeButton("取消",null).setPositiveButton("新規開始",(x,y)->{useResume[0]=false;launch.run();}).show());
   dialog.show();
@@ -1243,7 +1243,7 @@ public final class BrowserActivity extends Activity {
  }
  private final class LiveRelay {
   final WebView[] pages;final String[] urls;final int first,limit,mask;final String pair;
-  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="",recoveringDraftToken="",claudeDraftToken="";long sendReadyUntil=0;boolean draftRepairUsed=false;
+  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="",claudeDraftToken="";long sendReadyUntil=0;
   final HumanQueue queue=new HumanQueue();final java.util.ArrayList<String> deliveryKeys=new java.util.ArrayList<>(),requestKeys=new java.util.ArrayList<>();boolean teachRules=false;
   boolean pauseRequested=false,atBoundary=false,dispatching=false,humanClickIssued=false;
    int humanWaitFrom=-1;
@@ -1261,7 +1261,7 @@ public final class BrowserActivity extends Activity {
   boolean checkpoint(){
    try{
     JSONObject o=new JSONObject().put("engineVersion",37).put("flow",flow.snapshot()).put("pendingHumans",pendingHumans).put("dispatchKind",dispatchKind).put("phase",phase).put("humanWaitFrom",humanWaitFrom).put("mask",mask).put("first",first).put("who",who).put("to",dispatchTo).put("limit",limit).put("sent",sent)
-     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("body",body).put("claudeDraftToken",claudeDraftToken).put("draftRepairUsed",draftRepairUsed)
+     .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("body",body).put("claudeDraftToken",claudeDraftToken)
      .put("imagePending",imagePending).put("directAttachment",directAttachment).put("attachmentName",attachmentName).put("attachmentIsImage",attachmentIsImage)
      .put("queueText",queue.text()).put("queueTarget",queue.target()).put("queueUntouched",queue.untouched());
     JSONArray ids=new JSONArray(),users=new JSONArray(),pending=new JSONArray();
@@ -1278,7 +1278,7 @@ public final class BrowserActivity extends Activity {
    if(o.optInt("engineVersion")!=37)throw new JSONException("旧通信仕様・新規開始が必要");flow.restore(o.optJSONObject("flow"));JSONArray pendingNormal=o.optJSONArray("pendingHumans");if(pendingNormal!=null)pendingHumans=pendingNormal;dispatchKind=o.optString("dispatchKind");
    phase=o.getString("phase");humanWaitFrom=o.optInt("humanWaitFrom",-1);who=o.getInt("who");dispatchTo=o.optInt("to",-1);sent=finished?0:o.getInt("sent");
    if(o.getInt("mask")!=mask||!Participants.has(mask,first)||!Participants.has(mask,who)||sent<0||limit<0||!java.util.Arrays.asList("initial","boundary","dispatch","click","wait","human_wait").contains(phase)||(("dispatch".equals(phase)||"click".equals(phase))&&!Participants.has(mask,dispatchTo)))throw new JSONException("resume state");
-   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");claudeDraftToken=o.optString("claudeDraftToken");draftRepairUsed=o.optBoolean("draftRepairUsed");
+   latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");claudeDraftToken=o.optString("claudeDraftToken");
    imagePending=o.optInt("imagePending");directAttachment=o.optBoolean("directAttachment");attachmentName=o.optString("attachmentName");attachmentIsImage=o.optBoolean("attachmentIsImage",true);
    JSONArray ids=o.getJSONArray("ids"),users=o.getJSONArray("users"),q=o.getJSONArray("queue");
    if(ids.length()<5||users.length()<5||Participants.has(mask,5)&&(ids.length()<6||users.length()<6))throw new JSONException("resume IDs");
@@ -1453,7 +1453,6 @@ public final class BrowserActivity extends Activity {
     if(!saveHistory(pair,a)){stopLive("共有履歴保存失敗");return;}}
    catch(JSONException e){stopLive("共有履歴・投稿ID保存失敗");return;}
    if(teachRules){android.content.SharedPreferences prefs=getSharedPreferences("mention_rules_v3",MODE_PRIVATE);if(!prefs.edit().putInt(pair,prefs.getInt(pair,0)|(1<<who)).commit()){stopLive("通信規約保存失敗");return;}}
-   if(who==0){JSONObject p=draftProof();if(proofMatches(p)&&"click_pending".equals(p.optString("state"))&&!forgetDraftProof()){stopLive("投稿確認後の下書き記録終了失敗");return;}}
    receiptDone=true;logRelay("AUTO 投稿確認 "+NAMES[who]);logRelay("AUTO DELIVERY POSTED "+requestTrace(who)+" post="+confirmedPost);persist();
   }
   void checkPostedThenReply(){
@@ -1470,7 +1469,7 @@ public final class BrowserActivity extends Activity {
    if(job==null){stopLive("配送要求なし・自動再送なし");return false;}
    int to=job.to;String request=job.primary();JSONObject event=ArenaHistory.find(a,request);
    if(event==null){stopLive("発言履歴なし");return false;}
-   dispatchAuthor=event.optString("author");dispatchKind=job.kind;recoveringDraftToken="";claudeDraftToken="";draftRepairUsed=false;
+   dispatchAuthor=event.optString("author");dispatchKind=job.kind;claudeDraftToken="";
    teachRules=(getSharedPreferences("mention_rules_v3",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
    MentionRouting.Delivery d=DeliveryEngine.conversationEnvelope(a,job,teachRules,mask);
    
@@ -1588,126 +1587,67 @@ public final class BrowserActivity extends Activity {
     });
    });
   }
-  android.content.SharedPreferences draftPrefs(){return getSharedPreferences("owned_draft_v1",MODE_PRIVATE);}
-   JSONObject draftProof(){try{return new JSONObject(draftPrefs().getString(pair,"{}"));}catch(JSONException e){return new JSONObject();}}
-   boolean storeDraft(JSONObject proof){return draftPrefs().edit().putString(pair,proof.toString()).commit();}
-   JSONObject newDraftProof(String token,JSONObject prior)throws JSONException{return new JSONObject().put("version",2).put("token",token).put("body",body).put("before",beforePost).put("thread",urls[0]).put("delivery",receiptKey).put("state","planned").put("prior",prior);}
-   boolean saveDraftState(JSONObject proof,String state){try{proof.put("state",state);return storeDraft(proof);}catch(JSONException e){return false;}}
-   boolean forgetDraftProof(){return draftPrefs().edit().remove(pair).commit();}
-   boolean proofMatches(JSONObject proof){return !proof.optString("token").isEmpty()&&!beforePost.isEmpty()&&beforePost.equals(proof.optString("before"))&&urls[0].equals(proof.optString("thread",urls[0]));}
-   boolean draftWritten(JSONObject p){return "written".equals(p.optString("state","written"));}
-   String draftProbe(JSONObject p,boolean clear){JSONObject observed=p.optJSONObject("observed");return RelayScripts.recoverDraft(p.optString("token"),p.optString("body"),observed==null?"null":observed.toString(),draftWritten(p),clear);}
-   JSONObject recoverableDraft(){JSONObject p=draftProof();if("planned".equals(p.optString("state"))){JSONObject old=p.optJSONObject("prior");if(old!=null&&proofMatches(old)&&draftWritten(old))return old;}return p;}
-   void prepareDestinationDraft(int to){
-     if(!persist())return;
-     if(to==0&&imagePending==0){restoredRun=false;writeDraft(to);return;}
-     if(restoredRun){
-      eval(to,RelayScripts.sendPreparedOwned(to,body,false,false,"",true,to==5?claudeDraftToken:""),prepared->{
-       String stateNow=prepared.optString("status");
-       if("send_ready".equals(stateNow)||"send_wait".equals(stateNow)){
-         restoredRun=false;
-
-         readyToSend(to,0);return;}
-       if(!"draft_changed".equals(stateNow)){stopLive("再開下書き確認失敗 "+stateNow);return;}
-       if(to==5&&prepared.optString("reason").startsWith("unowned_attachment")){stopLive("Claude 既存カードの所有未確認・公式画面で削除後START");return;}
-       if(to==5&&prepared.optString("reason").startsWith("attachment_")){stopLive("Claude 添付カード変化・公式画面で確認");return;}
-       restoredRun=false;writeDraft(to);
-      });return;
-     }
-     writeDraft(to);
-  }
-  void writeDraft(int to){
+  void prepareDestinationDraft(int to){
+   if(!persist())return;
    if(to==0&&imagePending==0){
-    JSONObject saved=draftProof(),proof=recoverableDraft();
-    if(proofMatches(saved)&&"click_pending".equals(saved.optString("state"))){stopLive("前回送信結果不明・自動再送なし");return;}
-    if(proofMatches(proof)){
-     eval(to,draftProbe(proof,false),checked->{
-      String state=checked.optString("status");
-      logRelay("AUTO GPT 下書き確認 / "+state+" / "+checked.optString("matchKind")+relayCounts(checked));
-      if("draft_owned".equals(state)){
-       if(!storeDraft(proof)){stopLive("下書き記録保存失敗");return;}
-       if(body.equals(proof.optString("body"))){recoveringDraftToken=proof.optString("token");readyToSend(to,0);return;}
-       clearDraftThenWrite(proof,0,0,0);return;
-      }
-      if("draft_empty".equals(state)){clearDraftThenWrite(proof,0,1,0);return;}
-      stopLive("下書き所有未確認・削除しません"+relayCounts(checked));
-     });return;
-    }
+    restoredRun=false;
+    // Legacy ownership records no longer participate in text relay.
+    getSharedPreferences("owned_draft_v1",MODE_PRIVATE).edit().remove(pair).apply();
+    sendGptText(0);return;
+   }
+   if(restoredRun){
+    eval(to,RelayScripts.sendPreparedOwned(to,body,false,false,"",true,to==5?claudeDraftToken:""),prepared->{
+     String state=prepared.optString("status");
+     if("send_ready".equals(state)||"send_wait".equals(state)){restoredRun=false;readyToSend(to,0);return;}
+     if(!"draft_changed".equals(state)){stopLive("再開下書き確認失敗 "+state);return;}
+     if(to==5&&prepared.optString("reason").startsWith("unowned_attachment")){stopLive("Claude 既存カードの所有未確認・公式画面で削除後START");return;}
+     if(to==5&&prepared.optString("reason").startsWith("attachment_")){stopLive("Claude 添付カード変化・公式画面で確認");return;}
+     restoredRun=false;writeFreshDraft(to);
+    });return;
    }
    writeFreshDraft(to);
   }
-  // Retain the old proof until a new write is confirmed. Reappearance during
-  // the empty gate is checked again, never overwritten blindly.
-  void clearDraftThenWrite(JSONObject proof,int polls,int empty,int clears){
-   if(polls>=12){stopLive("旧下書き復元継続・削除未確認");return;}
-   eval(0,draftProbe(proof,false),r->{
+  // An acknowledged no-click may retry; an unknown result remains in click
+  // phase and uses the existing post-receipt recovery, never an automatic resend.
+  void sendGptText(int attempt){
+   if(!valid())return;
+   if(attempt==0)sendReadyUntil=android.os.SystemClock.elapsedRealtime()+30000L;
+   if(android.os.SystemClock.elapsedRealtime()>=sendReadyUntil){stopLive("未送信 GPT 送信準備タイムアウト");return;}
+   if("human".equals(dispatchKind))humanClickIssued=true;
+   phase="click";dispatchTo=0;if(!persist())return;
+   eval(0,RelayScripts.replaceAndSendGpt(body),r->{
     String state=r.optString("status");
-    if("draft_empty".equals(state)){
-     if(empty+1>=3){writeFreshDraft(0);return;}
-     later(()->clearDraftThenWrite(proof,polls+1,empty+1,clears),600);return;
+    logRelay("AUTO GPT 置換送信 / "+state+" / previous="+r.optInt("previous",-1)+" / expected="+body.length()+" / actual="+r.optInt("actual",-1)+" / reason="+r.optString("reason"));
+    if("sent_click".equals(state)){acceptedClick(0);return;}
+    if(java.util.Arrays.asList("send_wait","send_ambiguous","composer_missing","composer_ambiguous","generating","input_failed","attachment_present","origin").contains(state)){
+     phase="dispatch";if("human".equals(dispatchKind))humanClickIssued=false;if(!persist())return;
+     if(java.util.Arrays.asList("send_wait","composer_missing","generating","input_failed").contains(state)&&android.os.SystemClock.elapsedRealtime()<sendReadyUntil){
+      later(()->sendGptText(attempt+1),1000);return;
+     }
+     stopLive("未送信 GPT "+state+" / "+r.optString("reason"));return;
     }
-    if(!"draft_owned".equals(state)||clears>=2){stopLive("旧下書き所有または消去未確認・削除しません"+relayCounts(r));return;}
-    eval(0,draftProbe(proof,true),cleared->{
-     if(!"draft_clear_requested".equals(cleared.optString("status"))){stopLive("旧下書き消去未確認");return;}
-     logRelay("AUTO GPT 下書き削除要求 / attempt="+(clears+1));
-     later(()->clearDraftThenWrite(proof,polls+1,0,clears+1),600);
-    });
+    stopLive("送信結果不明 GPT "+state);
    });
   }
   void writeFreshDraft(int to){
-   recoveringDraftToken="";
    if(to==5&&claudeDraftToken.isEmpty()){claudeDraftToken=java.util.UUID.randomUUID().toString();if(!persist())return;}
-   final String token=to==5?claudeDraftToken:to==0&&imagePending==0?java.util.UUID.randomUUID().toString():"";
-   final JSONObject prior=to==0?recoverableDraft():new JSONObject();
-   final JSONObject planned;
-   if(to==0&&!token.isEmpty()){
-    try{planned=newDraftProof(token,proofMatches(prior)&&draftWritten(prior)?prior:new JSONObject());if(!storeDraft(planned)){stopLive("入力前記録保存失敗");return;}}
-    catch(JSONException e){stopLive("入力前記録保存失敗");return;}
-   }else planned=null;
+   final String token=to==5?claudeDraftToken:"";
    eval(to,RelayScripts.writeOwned(to,body,false,token),r->{
     String state=r.optString("status");
     logRelay("AUTO fill "+NAMES[to]+" / "+state+relayCounts(r));
-    if(!"filled".equals(state)&&!"verify_pending".equals(state)){
-     if(planned!=null&&!storeDraft(prior)){stopLive("下書き記録復元失敗");return;}
-     stopLive("入力失敗 "+state);return;
-    }
-    if(planned!=null){
-     try{
-      if(r.optBoolean("owned")||r.optBoolean("inserted")){
-       JSONObject observed=r.optJSONObject("observed");if(observed!=null)planned.put("observed",observed);
-       planned.remove("prior");if(!saveDraftState(planned,"written")){stopLive("下書き記録保存失敗");return;}
-      }else{stopLive("入力結果未確認・下書き保存");return;}
-     }catch(JSONException e){stopLive("下書き記録保存失敗");return;}
-     recoveringDraftToken=token;
-    }
+    if(!"filled".equals(state)&&!"verify_pending".equals(state)){stopLive("入力失敗 "+state);return;}
     later(()->readyToSend(to,0),350);
    });
   }
   void readyToSend(int to,int attempt){
    if(attempt==0)sendReadyUntil=android.os.SystemClock.elapsedRealtime()+(((imagePending&(1<<to))!=0&&directAttachment)?180000L:30000L);
-   if(to==0&&imagePending==0){
-    JSONObject proof=draftProof();
-    if(!proofMatches(proof)||!draftWritten(proof)||!body.equals(proof.optString("body"))){stopLive("送信下書き記録未確認");return;}
-    eval(0,draftProbe(proof,false),checked->{
-     String state=checked.optString("status");
-     if("draft_owned".equals(state)&&checked.optBoolean("bodyMatch")){
-      recoveringDraftToken=proof.optString("token");checkReadyToSend(to,attempt);return;
-     }
-     if(attempt==0||attempt%5==0)logRelay("AUTO GPT 入力再検証 / "+state+relayCounts(checked));
-     if("draft_owned".equals(state)&&attempt>=3&&!draftRepairUsed){
-      draftRepairUsed=true;if(!persist())return;clearDraftThenWrite(proof,0,0,0);return;
-     }
-     if(android.os.SystemClock.elapsedRealtime()<sendReadyUntil){later(()->readyToSend(to,attempt+1),1000);return;}
-     stopLive("未送信・下書き再検証失敗"+relayCounts(checked));
-    });return;
-   }
    checkReadyToSend(to,attempt);
   }
   void checkReadyToSend(int to,int attempt){
    final boolean requireImage=(imagePending&(1<<to))!=0;
     if(requireImage&&!"YOU".equals(dispatchAuthor)){stopLive("添付付き発言の送信順序不一致");return;}
     final boolean checkPreview=requireImage&&!directAttachment;
-    eval(to,RelayScripts.sendPreparedOwned(to,body,false,checkPreview,attachmentName,attachmentIsImage,to==5?claudeDraftToken:recoveringDraftToken),r->{
+    eval(to,RelayScripts.sendPreparedOwned(to,body,false,checkPreview,attachmentName,attachmentIsImage,to==5?claudeDraftToken:""),r->{
     String state=r.optString("status");
     if(requireImage&&directAttachment&&"send_wait".equals(state)&&android.os.SystemClock.elapsedRealtime()<sendReadyUntil){if(attempt==0||attempt%10==0)update(NAMES[to]+" 送信ボタン待ち");later(()->readyToSend(to,attempt+1),1000);return;}
     if(("send_wait".equals(state)||checkPreview&&"attachment_not_ready".equals(state))&&android.os.SystemClock.elapsedRealtime()<sendReadyUntil){if(attempt%5==0)update(NAMES[to]+" 送信ボタン待ち");later(()->readyToSend(to,attempt+1),1000);return;}
@@ -1716,12 +1656,10 @@ public final class BrowserActivity extends Activity {
     logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
     if("human".equals(dispatchKind))humanClickIssued=true;
     phase="click";dispatchTo=to;if(!persist())return;
-     final JSONObject previousProof=to==0?draftProof():null;
-     if(to==0&&imagePending==0&&!saveDraftState(draftProof(),"click_pending")){phase="dispatch";stopLive("下書き記録保存失敗・クリックなし");return;}
-    eval(to,RelayScripts.sendPreparedOwned(to,body,true,checkPreview,attachmentName,attachmentIsImage,to==5?claudeDraftToken:recoveringDraftToken),clicked->{
+    eval(to,RelayScripts.sendPreparedOwned(to,body,true,checkPreview,attachmentName,attachmentIsImage,to==5?claudeDraftToken:""),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){
       String stateAfter=clicked.optString("status");
-      if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";if(previousProof!=null&&proofMatches(previousProof)&&!storeDraft(previousProof)){stopLive("下書き記録復元失敗");return;}stopLive("送信未実行 "+stateAfter+relayCounts(clicked));return;}
+      if(java.util.Arrays.asList("send_wait","send_ambiguous","draft_changed","composer_missing","composer_ambiguous","generating","attachment_not_ready","origin").contains(stateAfter)){phase="dispatch";stopLive("送信未実行 "+stateAfter+relayCounts(clicked));return;}
       stopLive("送信結果不明 "+stateAfter);return;
      }
      acceptedClick(to);
