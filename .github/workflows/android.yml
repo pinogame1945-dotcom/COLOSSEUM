@@ -54,10 +54,11 @@ jobs:
       - name: Test arena history (JVM mock JSON)
         run: |
           mkdir -p "$RUNNER_TEMP/history-test"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/history-test" tests/history-stubs/org/json/*.java app/src/probe/java/com/colosseum/arena/ArenaHistory.java app/src/probe/java/com/colosseum/arena/MentionRouting.java app/src/probe/java/com/colosseum/arena/PostReceipt.java app/src/probe/java/com/colosseum/arena/Participants.java app/src/probe/java/com/colosseum/arena/RelayGuard.java tests/ArenaHistoryTest.java tests/MentionRoutingTest.java tests/PostReceiptTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/history-test" tests/history-stubs/org/json/*.java app/src/probe/java/com/colosseum/arena/ArenaHistory.java app/src/probe/java/com/colosseum/arena/MentionRouting.java app/src/probe/java/com/colosseum/arena/PostReceipt.java app/src/probe/java/com/colosseum/arena/DeliveryEngine.java app/src/probe/java/com/colosseum/arena/Participants.java app/src/probe/java/com/colosseum/arena/RelayGuard.java tests/ArenaHistoryTest.java tests/MentionRoutingTest.java tests/PostReceiptTest.java tests/DeliveryEngineTest.java
           java -cp "$RUNNER_TEMP/history-test" com.colosseum.arena.ArenaHistoryTest
           java -cp "$RUNNER_TEMP/history-test" com.colosseum.arena.MentionRoutingTest
           java -cp "$RUNNER_TEMP/history-test" com.colosseum.arena.PostReceiptTest
+          java -cp "$RUNNER_TEMP/history-test" com.colosseum.arena.DeliveryEngineTest
       - name: Test approved relay guard (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/relay-test"
