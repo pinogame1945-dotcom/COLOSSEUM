@@ -867,9 +867,9 @@ public final class BrowserActivity extends Activity {
     text.setText(span);
    }
    text.setTextIsSelectable(true);card.addView(text);
-   int targets=e.optInt("targets",0),posted=e.optInt("posted",0);int shared=MentionRouting.shared(e)&roomMask;int pending=e.optInt("route")&~posted&roomMask;
-   TextView known=label("共有済み "+Integer.bitCount(shared)+"/"+members().length+(pending!=0?" / メンション待ち "+Integer.bitCount(pending):""),11);known.setTextColor(0xffa0aabd);card.addView(known);
-   if(targets==0&&!human){int author= MentionRouting.author(e.optString("author"));int others=shared&~(author<0?0:1<<author);TextView waiting=label(others!=0?"文脈共有済み":pending!=0?"メンション配送待ち":"未共有（発言待ち）",11);waiting.setTextColor(0xffa0aabd);card.addView(waiting);}
+   int targets=e.optInt("targets",0),posted=e.optInt("posted",0);int shared=MentionRouting.shared(e)&roomMask;int pending=MentionRouting.pendingMask(e,roomMask),cancelled=e.optInt("routeCancelled")&~posted&roomMask;
+   TextView known=label("共有済み "+Integer.bitCount(shared)+"/"+members().length+(pending!=0?" / メンション待ち "+Integer.bitCount(pending):"")+(cancelled!=0?" / 配送終了 "+Integer.bitCount(cancelled):""),11);known.setTextColor(0xffa0aabd);card.addView(known);
+   if(targets==0&&!human){int author= MentionRouting.author(e.optString("author"));int others=shared&~(author<0?0:1<<author);TextView waiting=label(pending!=0?"メンション配送待ち":others!=0?"文脈共有済み":MentionRouting.closed(e)||cancelled!=0?"旧配送要求終了":"未共有（発言待ち）",11);waiting.setTextColor(0xffa0aabd);card.addView(waiting);}
    if(targets!=0){TextView receipt=label("既読 "+Integer.bitCount(posted&targets)+(e.optBoolean("stopped")?" / 停止・未確認あり":""),11);receipt.setTextColor(0xffb4d2c3);card.addView(receipt);receipt.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("投稿確認").setMessage(ArenaHistory.detail(targets,posted)).setPositiveButton("閉じる",null).show());}
   }
   if(scrollEnd)arenaScroll.post(()->arenaScroll.fullScroll(View.FOCUS_DOWN));else arenaScroll.post(()->arenaScroll.scrollTo(0,oldY));
@@ -1164,14 +1164,19 @@ public final class BrowserActivity extends Activity {
     boolean finished=useResume[0]&&savedLimit>0&&savedSent>=savedLimit&&"boundary".equals(saved.optString("phase"));
     live=new LiveRelay(pages,urls,useResume[0]?saved.optInt("first",from):from,pair,useResume[0]&&!finished?savedLimit:freshLimit,mask);
     if(useResume[0]){try{live.restore(saved,finished);}catch(Exception e){live=null;tell("再開記録を復元できません。新規開始を選択してください");return;}}
-    if(human!=null){int chosen=humanTargets(human,target,mask,imageRun);if(!live.queue.offerTargets(human,chosen,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,chosen);arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
+    if(human!=null){int chosen=humanTargets(human,target,mask,imageRun);if(!live.queue.offerTargets(human,chosen,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}}
+     if(!useResume[0]&&(hasSaved||human!=null)){
+      try{JSONArray a=history(pair);int n=MentionRouting.abandonPrevious(a);if(!saveHistory(pair,a)){live=null;tell("旧配送要求の終了保存に失敗");return;}logRelay("AUTO 新規開始・旧配送要求終了 "+n+" / 会話履歴保持");}
+      catch(JSONException e){live=null;tell("旧配送要求の終了に失敗");return;}
+     }
+     if(human!=null){int chosen=humanTargets(human,target,mask,imageRun);live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,chosen);arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
     try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
    };
   if(approvedImage){if(imageRun)launch.run();return;}
   AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle((Integer.bitCount(mask)+1)+"者会話 / 自動中継試験")
-   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(resume?"前回の中継状態から再開します。送信結果が不明な場合は照合のみ行い再送しません。":human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+(hasSaved&&!resume?"。前回の再開記録は今回の発言で置き換えます。未確認の投稿・下書きは公式画面で確認してください":"")+"。"+(rounds==0?"STOPまで（異常時停止）":"設定上限 "+(rounds*Integer.bitCount(mask))+"送信")+"。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
+   .setMessage((imageRun?"両AIの公式画面に正しいファイルが残っていることを確認してください。添付付き発言を両AIへ送信します。":"")+(resume?"前回の中継状態から再開します。送信結果が不明な場合は照合のみ行い再送しません。":human==null?NAMES[from]+"の最新回答から開始":"YOUの発言から参加")+(hasSaved&&!resume?"。前回の再開記録と未完了の配送要求を終了します。会話履歴は保持します。未確認の投稿・下書きは公式画面で確認してください":"")+"。"+(rounds==0?"STOPまで（異常時停止）":"設定上限 "+(rounds*Integer.bitCount(mask))+"送信")+"。会話本文を端末に記録し、AI間で共有します。利用条件上の許可は未確認です。")
    .setNegativeButton("取消",null).setPositiveButton(resume?"再開":"START",(d,i)->launch.run());
-  if(resume)dialog.setNeutralButton("新規開始",(d,i)->new AlertDialog.Builder(this).setMessage("前回の再開記録を置き換えます。未確認の投稿や下書きは公式画面で確認してください。").setNegativeButton("取消",null).setPositiveButton("新規開始",(x,y)->{useResume[0]=false;launch.run();}).show());
+  if(resume)dialog.setNeutralButton("新規開始",(d,i)->new AlertDialog.Builder(this).setMessage("前回の再開記録と未完了の配送要求を終了します。会話履歴は保持します。未確認の投稿や下書きは公式画面で確認してください。").setNegativeButton("取消",null).setPositiveButton("新規開始",(x,y)->{useResume[0]=false;launch.run();}).show());
   dialog.show();
  }
  void liveServiceReady(){if(bootstrap!=null)bootstrap.begin();else if(live!=null)live.begin();}
@@ -1338,7 +1343,7 @@ public final class BrowserActivity extends Activity {
       if(initial&&!queue.pending()&&MentionRouting.pending(ledger,mask)==null){
        int to=Participants.next(mask,who);
        JSONObject prior=ArenaHistory.find(history(pair),latestKey);
-       if(prior!=null&&((prior.optInt("posted")&(1<<to))!=0||prior.optInt("route")!=0&&(prior.optInt("route")&~prior.optInt("posted"))==0)){
+       if(prior!=null&&(MentionRouting.cancelled(prior,to)||(prior.optInt("posted")&(1<<to))!=0||prior.optInt("route")!=0&&MentionRouting.pendingMask(prior,mask)==0)){
         initialScan|=1<<who;
         if((initialScan&(1<<to))!=0){stopLive("全AIの最新回答は中継済み・新規発言待ち");return;}
         baseline(to);return;
@@ -1369,6 +1374,7 @@ public final class BrowserActivity extends Activity {
    JSONArray a=history(pair);JSONObject event=ArenaHistory.find(a,request);
    if(event==null){stopLive("発言履歴なし");return false;}
    if((event.optInt("posted")&(1<<to))!=0){stopLive("この回答は中継済み・自動再送なし");return false;}
+    if(MentionRouting.cancelled(event,to)){stopLive("旧配送要求終了・新規発言待ち");return false;}
    if(!"YOU".equals(dispatchAuthor)&&event.optBoolean("stopped")&&(event.optInt("targets")&(1<<to))!=0){stopLive("以前の中継結果未確認・自動再送なし");return false;}
    teachRules=(getSharedPreferences("mention_rules_v1",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
    MentionRouting.Delivery d=MentionRouting.delivery(a,request,to,teachRules,mask);
@@ -1391,7 +1397,15 @@ public final class BrowserActivity extends Activity {
    }
    if(pauseRequested){update("一時停止中・発言可能");return;}
    humanKey="";beforePost="";restoredRun=false;
-   JSONArray a=history(pair);MentionRouting.Job job=MentionRouting.pending(a,mask);
+   JSONArray a=history(pair);
+    // Boundary only: never discard a live dispatch/click/wait checkpoint.
+    try{int retired=MentionRouting.retireStaleAttempts(a);if(retired>0){if(!saveHistory(pair,a)){stopLive("旧配送要求の終了保存に失敗");return;}logRelay("AUTO 旧未確認配送を終了 "+retired+" / 自動再送なし");}}
+    catch(JSONException e){stopLive("旧配送要求の終了に失敗");return;}
+    MentionRouting.Job job=MentionRouting.pending(a,mask);
+    if(job==null){
+     JSONObject last=ArenaHistory.find(a,latestKey);
+     if(last!=null&&(MentionRouting.closed(last)||last.optInt("route")!=0&&MentionRouting.pendingMask(last,mask)==0)){stopLive("旧配送要求終了・新規発言待ち");return;}
+    }
    int next=job==null?Participants.next(mask,who):job.to;
    String request=job==null?latestKey:job.event.optString("id");
    dispatchAuthor=job==null?displayName(who):job.event.optString("author");
