@@ -336,11 +336,12 @@ final class RelayScripts {
    """+"})()";
  }
 
- static String write(int tab,String body,boolean send){
+ static String write(int tab,String body,boolean send){return writeOwned(tab,body,send,"");}
+ static String writeOwned(int tab,String body,boolean send,String token){
   if(tab==5)return ClaudeScripts.write(body);
   if(tab==4)return DeepSeekScripts.write(body);
   if(tab==3)return GrokScripts.write(body);
-  return prelude(tab)+"const body="+JSONObject.quote(body)+";const send="+send+";"+"""
+  return prelude(tab)+"const body="+JSONObject.quote(body)+";const send="+send+";const token="+JSONObject.quote(token)+";"+"""
    if(!scope)return {status:'composer_missing',count:matchingCount,scopes:scopeCount};
    if(busy())return {status:'generating'};
    const fields=list(scope,editorSelector).filter(usable);
@@ -360,7 +361,34 @@ final class RelayScripts {
    }
    if(!el.isConnected)return {status:'verify_pending',reason:'editor_replaced'};
    const check=inspectDraft(el,body);
-   return {status:check.match==='none'?'verify_pending':'filled',...check};
+   if(token&&el.isConnected&&el.isContentEditable){
+    const proof={token,el,valid:true};window.__colosseumOwnedDraft=proof;
+    const invalidate=()=>{proof.valid=false;};
+    el.addEventListener('beforeinput',invalidate,{once:true});
+    el.addEventListener('input',invalidate,{once:true});
+   }
+   return {status:check.match==='none'?'verify_pending':'filled',owned:!!token&&!!window.__colosseumOwnedDraft&&window.__colosseumOwnedDraft.token===token,...check};
+   """+"})()";
+ }
+
+ // Only a still-live editor and its app-written token can authorize reuse/clear.
+ static String ownedDraft(String token,String body,boolean clear){
+  return prelude(0)+"const token="+JSONObject.quote(token)+";const body="+JSONObject.quote(body)+";const clear="+clear+";"+"""
+   if(!scope||busy())return {status:'draft_unowned'};
+   const fields=list(scope,editorSelector).filter(usable);
+   if(fields.length!==1)return {status:'draft_unowned'};
+   const el=fields[0];
+   if(list(scope,'img,[data-testid*="attachment"],[data-testid*="file-preview"]').length)return {status:'draft_unowned'};
+   if(!norm(el.innerText))return {status:'draft_empty'};
+   const p=window.__colosseumOwnedDraft;
+   if(!token||!p||!p.valid||p.token!==token||p.el!==el||inspectDraft(el,body).match==='none')return {status:'draft_unowned'};
+   if(!clear)return {status:'draft_owned'};
+   p.valid=false;
+   el.focus();
+   const range=document.createRange();range.selectNodeContents(el);
+   const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+   document.execCommand('delete',false,null);
+   return {status:el.isConnected&&!norm(el.innerText)?'draft_cleared':'draft_clear_unconfirmed'};
    """+"})()";
  }
  // One check per invocation; Java owns the bounded wait and issues at most one click.
