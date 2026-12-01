@@ -27,7 +27,7 @@ final class DeliveryEngine {
   return e!=null&&!MentionRouting.cancelled(e,to)&&(e.optInt("posted")&(1<<to))==0&&QUEUED.equals(state(e,to));
  }
  static final class Job {
-  final int to;final List<String> keys=new ArrayList<>();
+  final int to;final List<String> keys=new ArrayList<>();String kind="legacy";
   Job(JSONObject e,int t){to=t;keys.add(e.optString("id"));}
   String primary(){return keys.get(0);}
   String request(){return id(primary(),to);}
@@ -119,4 +119,23 @@ final class DeliveryEngine {
   for(String key:j.keys){JSONObject e=ArenaHistory.find(a,key);if(e==null)throw new IllegalArgumentException("request missing");b.append("[").append(e.optString("author")).append("]\n").append(e.optString("body")).append("\n\n");keys.add(key);}
   return new MentionRouting.Delivery(b.toString().trim(),keys);
  }
+ static MentionRouting.Delivery conversationEnvelope(JSONArray a,Job j,boolean teach,int mask){
+  List<String> keys=new ArrayList<>();StringBuilder b=new StringBuilder();
+  if(teach)b.append(MentionRouting.rules(mask));
+  b.append("【会話履歴・今回の発言】\n");
+  for(int i=0;i<a.length();i++){JSONObject e=a.optJSONObject(i);if(e==null)continue;
+   String key=e.optString("id");boolean direct=j.keys.contains(key);
+   if(key.isEmpty()||!direct&&((MentionRouting.shared(e)&(1<<j.to))!=0||"YOU".equals(e.optString("author"))&&e.optInt("posted")==0&&!e.optBoolean("contextOnly")))continue;
+   if(direct)b.append("【今回の発言要求】\n");
+   b.append("[").append(e.optString("author")).append("]\n").append(e.optString("body")).append("\n\n");keys.add(key);
+  }
+  if(!keys.containsAll(j.keys))throw new IllegalArgumentException("request missing");
+  b.append("【発言指示】\n");
+  if("mention".equals(j.kind))b.append("指名元に回答してください。他のAIを指名しても配送先は変わりません。");
+  else if("return".equals(j.kind))b.append("指名した全員の回答を受け取りました。まとめて一度だけ発言してください。新たな指名がなければ通常の輪番に戻ります。");
+  else if("human".equals(j.kind))b.append("YOUの明示的な依頼に回答してください。新たなAIへの配送は発生しません。");
+  else b.append("ここまでの会話全体（YOUの途中発言を含む）を踏まえて、次の発言をしてください。");
+  return new MentionRouting.Delivery(b.toString(),keys);
+ }
+
 }
