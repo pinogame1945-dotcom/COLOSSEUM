@@ -3,13 +3,14 @@ import java.net.URI;
 import java.util.Locale;
 import java.util.ArrayList;
 final class ThreadLocation {
+ static final String CLAUDE_NEW="https://claude.ai/new";
  static final String MUSE_NEW="https://muse.ai/thread/new";
  static boolean newRoute(int tab,String raw){
   if(raw==null)return false;
-  try{URI u=new URI(raw);String host=u.getHost();return "https".equalsIgnoreCase(u.getScheme())&&host!=null&&u.getRawUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&u.getRawQuery()==null&&u.getRawFragment()==null&&(tab==0?(host.equalsIgnoreCase("chatgpt.com")||host.equalsIgnoreCase("www.chatgpt.com"))&&"/".equals(u.getRawPath()):tab==1?host.equalsIgnoreCase("muse.ai")&&"/thread/new".equals(u.getRawPath()):tab==3?host.equalsIgnoreCase("grok.com")&&"/".equals(u.getRawPath()):tab==4&&host.equalsIgnoreCase("chat.deepseek.com")&&"/".equals(u.getRawPath()));}catch(Exception e){return false;}
+  try{URI u=new URI(raw);String host=u.getHost();return "https".equalsIgnoreCase(u.getScheme())&&host!=null&&u.getRawUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&u.getRawQuery()==null&&u.getRawFragment()==null&&(tab==0?(host.equalsIgnoreCase("chatgpt.com")||host.equalsIgnoreCase("www.chatgpt.com"))&&"/".equals(u.getRawPath()):tab==1?host.equalsIgnoreCase("muse.ai")&&"/thread/new".equals(u.getRawPath()):tab==3?host.equalsIgnoreCase("grok.com")&&"/".equals(u.getRawPath()):tab==4?host.equalsIgnoreCase("chat.deepseek.com")&&"/".equals(u.getRawPath()):tab==5&&host.equalsIgnoreCase("claude.ai")&&"/new".equals(u.getRawPath()));}catch(Exception e){return false;}
  }
  static boolean createdRoute(int tab,String raw){
-  String safe=safe(tab,raw);if(tab==3||tab==4)return !safe.isEmpty();return !safe.isEmpty()&&safe.matches(tab==0?"https://(?:www\\.)?chatgpt\\.com/c/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?":"https://muse\\.ai/thread/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?");
+  String safe=safe(tab,raw);if(tab==3||tab==4||tab==5)return !safe.isEmpty();return !safe.isEmpty()&&safe.matches(tab==0?"https://(?:www\\.)?chatgpt\\.com/c/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?":"https://muse\\.ai/thread/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?");
  }
  static boolean liveOnly(int tab,String raw){
   if(raw==null||raw.length()>4096)return false;
