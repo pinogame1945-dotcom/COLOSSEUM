@@ -41,18 +41,48 @@ final class RelayScripts {
    const editorNorm=s=>norm(s).replace(/\\u00a0/g,' ');
    const blockText=el=>{
     const nodes=Array.from(el.childNodes||[]);
-    if(!nodes.length||!nodes.every(n=>n.nodeType===1&&['P','DIV'].includes(n.tagName)))return null;
+    const block=n=>n.nodeType===1&&['P','DIV'].includes(n.tagName);
+    if(!nodes.length||!nodes.every(block))return null;
     const inline=n=>{
      if(n.nodeType===3)return n.nodeValue||'';
      if(n.nodeType!==1)return null;
      if(n.tagName==='BR')return n.classList?.contains('ProseMirror-trailingBreak')?'':'\\n';
-     if(!['P','DIV','SPAN','B','STRONG','I','EM','U','S','CODE','A'].includes(n.tagName))return null;
-     if(n!==el&&['P','DIV'].includes(n.tagName)&&!nodes.includes(n))return null;
+     if(!['SPAN','B','STRONG','I','EM','U','S','CODE','A'].includes(n.tagName))return null;
      const parts=Array.from(n.childNodes||[]).map(inline);
      return parts.some(x=>x===null)?null:parts.join('');
     };
-    const blocks=nodes.map(inline);
+    const emptyPlaceholder=n=>n.nodeType===3?!(n.nodeValue||''):n.nodeType===1&&(n.tagName==='BR'||n.tagName==='SPAN'&&Array.from(n.childNodes||[]).every(emptyPlaceholder));
+    const readBlock=n=>{
+     const children=Array.from(n.childNodes||[]);
+     // An explicitly empty paragraph contains no user text. Its BR is a
+     // layout placeholder; the paragraph boundary itself is retained.
+     if(n.tagName==='P'&&n.hasAttribute?.('data-empty-paragraph')&&children.every(emptyPlaceholder))return '';
+     const nested=children.some(block);
+     if(nested&&!children.every(block))return null;
+     const parts=children.map(nested?readBlock:inline);
+     return parts.some(x=>x===null)?null:parts.join(nested?'\\n':'');
+    };
+    const blocks=nodes.map(readBlock);
     return blocks.some(x=>x===null)?null:blocks.join('\\n');
+   };
+   const draftSnapshot=el=>({raw:norm(el.innerText),structural:blockText(el)});
+   const draftShape=el=>{
+    let empty=0,breaks=0,placeholder=0;const unknown=new Set();
+    const walk=n=>{if(n.nodeType!==1)return;
+     if(n.hasAttribute?.('data-empty-paragraph'))empty++;
+     if(n.tagName==='BR'){breaks++;if(n.classList?.contains('ProseMirror-trailingBreak'))placeholder++;}
+     if(!['P','DIV','SPAN','B','STRONG','I','EM','U','S','CODE','A','BR'].includes(n.tagName))unknown.add(n.tagName);
+     Array.from(n.childNodes||[]).forEach(walk);
+    };
+    Array.from(el.childNodes||[]).forEach(walk);
+    return 'empty='+empty+',br='+breaks+',trailing='+placeholder+',unknown='+Array.from(unknown).slice(0,12).join(',');
+   };
+   const bindDraft=(token,el)=>{
+    const p={token,el,valid:true,clearing:false};window.__colosseumOwnedDraft=p;
+    const invalidate=()=>{p.valid=false;};
+    el.addEventListener('beforeinput',invalidate,{once:true});
+    el.addEventListener('input',invalidate,{once:true});
+    return p;
    };
    const inspectDraft=(el,body)=>{
     const raw=norm(el.isContentEditable?el.innerText:el.value),expected=norm(body);
@@ -61,7 +91,7 @@ final class RelayScripts {
     const match=eq(raw)?'display':eq(structural)?'paragraphs':'none';
     const countLines=s=>s===null?-1:(s.match(/\\n/g)||[]).length;
     let at=0;while(at<raw.length&&at<expected.length&&raw[at]===expected[at])at++;
-    return {match,expected:expected.length,actual:raw.length,structural:structural===null?-1:norm(structural).length,expectedLines:countLines(expected),actualLines:countLines(raw),structuralLines:countLines(structural),diffAt:at};
+    return {match,expected:expected.length,actual:raw.length,structural:structural===null?-1:norm(structural).length,expectedLines:countLines(expected),actualLines:countLines(raw),structuralLines:countLines(structural),diffAt:at,shape:el.isContentEditable?draftShape(el):''};
    };
    const scopes=list(document,"""+(tab==0?"'[data-thread-scroll-footer]'":"'[data-hatch-composer-root]'")+"""
    );
@@ -355,25 +385,21 @@ final class RelayScripts {
    const el=fields[0];
    const val=()=>norm(el.isContentEditable?el.innerText:el.value);
    if(val())return {status:'draft_exists'};
-   el.focus();
+   el.focus();let inserted=false;
    if(el.isContentEditable){
     const range=document.createRange();range.selectNodeContents(el);range.collapse(false);
     const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-    document.execCommand('insertText',false,body);
+    inserted=document.execCommand('insertText',false,body);
    }else{
     const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;
     if(!setter)return {status:'unsupported'};
-    setter.call(el,body);el.dispatchEvent(new Event('input',{bubbles:true}));
+    setter.call(el,body);el.dispatchEvent(new Event('input',{bubbles:true}));inserted=true;
    }
-   if(!el.isConnected)return {status:'verify_pending',reason:'editor_replaced'};
+   if(!el.isConnected)return {status:'verify_pending',reason:'editor_replaced',inserted:!!inserted};
    const check=inspectDraft(el,body);
-   if(token&&el.isConnected&&el.isContentEditable){
-    const proof={token,el,valid:true};window.__colosseumOwnedDraft=proof;
-    const invalidate=()=>{proof.valid=false;};
-    el.addEventListener('beforeinput',invalidate,{once:true});
-    el.addEventListener('input',invalidate,{once:true});
-   }
-   return {status:check.match==='none'?'verify_pending':'filled',owned:!!token&&!!window.__colosseumOwnedDraft&&window.__colosseumOwnedDraft.token===token,...check};
+   const owned=!!token&&el.isContentEditable&&(!!inserted||check.match!=='none');
+   if(owned)bindDraft(token,el);
+   return {status:check.match==='none'?'verify_pending':'filled',owned,inserted:!!inserted,...(owned?{observed:draftSnapshot(el)}:{}),...check};
    """+"})()";
  }
 
@@ -395,6 +421,36 @@ final class RelayScripts {
    const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
    document.execCommand('delete',false,null);
    return {status:el.isConnected&&!norm(el.innerText)?'draft_cleared':'draft_clear_unconfirmed'};
+   """+"})()";
+ }
+ // Durable recovery: Java supplies only a locally recorded, unsent draft
+ // belonging to this exact conversation and preceding post. Observed text
+ // may authorize clearing, NEVER sending a body that does not match.
+ static String recoverDraft(String token,String body,String observedJson,boolean written,boolean clear){
+  return prelude(0)+"const token="+JSONObject.quote(token)+";const body="+JSONObject.quote(body)+";const observed=JSON.parse("+JSONObject.quote(observedJson)+");const written="+written+";const clear="+clear+";"+"""
+   if(!scope||busy())return {status:'draft_unowned',reason:'composer_unavailable'};
+   const fields=list(scope,editorSelector).filter(usable);
+   if(fields.length!==1)return {status:'draft_unowned',reason:'composer_ambiguous'};
+   const el=fields[0];
+   if(list(scope,'img,[data-testid*="attachment"],[data-testid*="file-preview"]').length)return {status:'draft_unowned',reason:'attachment_present'};
+   const snapshot=draftSnapshot(el);
+   if(!snapshot.raw&&!norm(el.textContent)&&!norm(snapshot.structural))return {status:'draft_empty'};
+   const check=inspectDraft(el,body),bodyMatch=check.match!=='none';
+   const p=window.__colosseumOwnedDraft;
+   if(!token||!written||p&&p.token===token&&!p.valid&&!p.clearing)return {status:'draft_unowned',reason:'ownership_invalid',...check};
+   if(p&&p.token!==token&&p.valid)return {status:'draft_unowned',reason:'other_live_draft',...check};
+   const snapshotMatch=!!observed&&typeof observed.raw==='string'&&!!observed.raw&&snapshot.raw===observed.raw
+     &&(snapshot.structural===null||observed.structural===null||snapshot.structural===observed.structural);
+   if(!bodyMatch&&!snapshotMatch)return {status:'draft_unowned',reason:'body_and_snapshot_mismatch',...check};
+   const current=p&&p.token===token&&p.el===el&&p.valid?p:bindDraft(token,el);
+   if(!clear)return {status:'draft_owned',bodyMatch,matchKind:bodyMatch?'body':'observed_only',...check};
+   current.clearing=true;current.valid=false;
+   el.focus();
+   const range=document.createRange();range.selectNodeContents(el);
+   const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+   document.execCommand('delete',false,null);
+   // The next independent polls decide whether the draft stayed empty.
+   return {status:'draft_clear_requested',bodyMatch};
    """+"})()";
  }
  // One check per invocation; Java owns the bounded wait and issues at most one click.

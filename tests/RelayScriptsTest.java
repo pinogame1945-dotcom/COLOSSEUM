@@ -3,6 +3,9 @@ public final class RelayScriptsTest{
  public static void main(String[] args){
   int tab=Integer.parseInt(args[0]);boolean write=Boolean.parseBoolean(args[1]);boolean flag=Boolean.parseBoolean(args[2]);
   String body=args.length>4?"段落"+"長文の検証。".repeat(75)+"\n\n"+"次の段落。".repeat(75):"line 1\nline 2";
+  if(args.length>3&&args[3].startsWith("gpt-recover-")){
+   String mode=args[3];System.out.println(RelayScripts.recoverDraft("test-token",body,mode.equals("gpt-recover-snapshot")||mode.equals("gpt-recover-clear")?"{\"raw\":\"layout changed\",\"structural\":null}":"null",!mode.equals("gpt-recover-planned"),mode.equals("gpt-recover-clear")));return;
+  }
   if(args.length>3&&args[3].startsWith("claude-card-")){
    String mode=args[3];System.out.println(mode.equals("claude-card-write")?RelayScripts.writeOwned(5,body,false,"card-token"):RelayScripts.sendPreparedOwned(5,body,mode.equals("claude-card-click"),false,"",true,mode.equals("claude-card-foreign")?"other-token":"card-token"));return;
   }

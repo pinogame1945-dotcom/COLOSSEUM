@@ -140,6 +140,11 @@ jobs:
             node --check "$RUNNER_TEMP/relay-js/owned-$mode.js"
           done
           node tests/owned-draft-fixture.cjs "$RUNNER_TEMP/relay-js"
+          for mode in body snapshot clear planned; do
+            java -cp "$RUNNER_TEMP/relay-js" com.colosseum.arena.RelayScriptsTest 0 false false "gpt-recover-$mode" > "$RUNNER_TEMP/relay-js/gpt-recover-$mode.js"
+            node --check "$RUNNER_TEMP/relay-js/gpt-recover-$mode.js"
+          done
+          node tests/gpt-recovery-fixture.cjs "$RUNNER_TEMP/relay-js"
       - name: Test baseline gate (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/baseline-test"
