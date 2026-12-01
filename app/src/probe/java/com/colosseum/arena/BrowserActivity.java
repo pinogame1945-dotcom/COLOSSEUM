@@ -1180,7 +1180,9 @@ public final class BrowserActivity extends Activity {
   }
   void update(String msg){if(!active())return;autoStatus.setText("AUTO: "+msg+" / "+progress());logRelay("AUTO "+msg+" / "+progress());LiveRelayService.update(msg+" / "+progress());refreshArena();}
   void later(Runnable fn,long delay){handler.postDelayed(()->{if(valid())fn.run();},delay);}
-  void begin(){if(started||!valid())return;started=true;if(limit!=0)handler.postDelayed(()->{if(active())stopLive("全体タイムアウト");},Math.max(18L,3L*limit+3)*60*1000L);baseline(Participants.next(mask,first));}
+  void begin(){if(started||!valid())return;started=true;if(limit!=0)handler.postDelayed(()->{if(active())stopLive("全体タイムアウト");},Math.max(18L,3L*limit+3)*60*1000L);
+   if(queue.pending()){atBoundary=true;advance();return;}
+   baseline(Participants.next(mask,first));}
   void baseline(int tab){
    update(NAMES[tab]+" 基準確認");select(tab);
    BaselineCheck gate=new BaselineCheck();
@@ -1267,7 +1269,19 @@ public final class BrowserActivity extends Activity {
   }
   void fill(int to){
    update(dispatchAuthor+" → "+NAMES[to]+" 入力");select(to);
-   later(()->checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to])),400);
+   // A YOU-started run has no global baseline. Initialize only the next actual recipient.
+   later(()->{if(lastId[to].isEmpty())recipientBaseline(to,new BaselineCheck(),android.os.SystemClock.elapsedRealtime()+180000L);else checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));},400);
+  }
+  void recipientBaseline(int to,BaselineCheck gate,long until){
+   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("宛先基準タイムアウト "+NAMES[to]);return;}
+   eval(to,RelayScripts.autoRead(to),r->{
+    String state=r.optString("status");
+    BaselineCheck.Result result=gate.observe(state,candidate(r),r.optString("id"),r.optString("text"),r.optString("userId"));
+    if(result==BaselineCheck.Result.WAIT){update(NAMES[to]+" 宛先確認中 ("+state+")");later(()->recipientBaseline(to,gate,until),1000);return;}
+    if(result!=BaselineCheck.Result.READY){stopLive("宛先基準取得失敗 "+NAMES[to]+" / "+state);return;}
+    lastId[to]=r.optString("id");lastUserId[to]=r.optString("userId");seen.add(to+":"+lastId[to]);
+    checkDestination(to,new DestinationCheck(lastId[to],lastUserId[to]));
+   });
   }
   void checkDestination(int to,DestinationCheck check){
    eval(to,RelayScripts.autoRead(to),before->{
