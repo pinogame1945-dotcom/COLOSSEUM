@@ -671,7 +671,7 @@ public final class BrowserActivity extends Activity {
   JSONObject o=findRoom(roomId);if(o==null){tell("登録済みARENAを選択してください");return;}
   new AlertDialog.Builder(this).setTitle(o.optString("name")).setItems(new String[]{"名前変更","登録・ローカル履歴を削除"},(d,i)->{
    if(i==0)nameDialog("名前変更",o.optString("name"),name->{try{o.put("name",name);saveCatalog();refreshArena();}catch(JSONException e){tell("変更失敗");}});
-   else new AlertDialog.Builder(this).setMessage("AIサービス側のスレッドは削除しません。").setNegativeButton("取消",null).setPositiveButton("削除",(x,y)->{for(int j=0;j<catalog.length();j++)if(catalog.optJSONObject(j)==o){catalog.remove(j);break;}getSharedPreferences("live_arena",MODE_PRIVATE).edit().remove(o.optString("key")).apply();roomId="";saveCatalog();arenaRenderedKey="";renderArena(true);refreshArena();}).show();
+   else new AlertDialog.Builder(this).setMessage("AIサービス側のスレッドは削除しません。").setNegativeButton("取消",null).setPositiveButton("削除",(x,y)->{for(int j=0;j<catalog.length();j++)if(catalog.optJSONObject(j)==o){catalog.remove(j);break;}getSharedPreferences("live_arena",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(o.optString("key")).apply();roomId="";saveCatalog();arenaRenderedKey="";renderArena(true);refreshArena();}).show();
   }).show();
  }
  private void switchRoom(JSONObject o){
@@ -993,7 +993,7 @@ public final class BrowserActivity extends Activity {
   if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},711);tell("通知を許可してから再送信してください");return;}
   final String key=attachmentScope();final int approvedRounds=rounds,approvedStart=effectiveStart();
   new AlertDialog.Builder(this).setTitle("ファイルを両AIに共有して議論")
-   .setMessage(attachments.name()+"\nChatGPT・モガドールの現在の会話へ原本ファイルをアップロードし、入力した発言を送信します。ファイル形式・容量は各AIの対応範囲および端末の空き容量に依存します。各AIの既存添付・下書きは空にしてください。\n"+(rounds==0?"STOPまで":"最大"+(rounds*2)+"送信")+"。会話本文を端末に記録しAI間で共有します。利用条件上の許可は未確認です。")
+   .setMessage(attachments.name()+"\nChatGPT・モガドールの現在の会話へ原本ファイルをアップロードし、入力した発言を送信します。前回の中継再開記録は今回の新規発言で置き換えます。ファイル形式・容量は各AIの対応範囲および端末の空き容量に依存します。各AIの既存添付・下書きは空にしてください。\n"+(rounds==0?"STOPまで":"最大"+(rounds*2)+"送信")+"。会話本文を端末に記録しAI間で共有します。利用条件上の許可は未確認です。")
    .setNegativeButton("取消",null).setPositiveButton("共有して開始",(d,i)->{
     if(!directImageAllowed()||!arenaOpen||!activityForeground||!key.equals(attachmentScope())||rounds!=approvedRounds||effectiveStart()!=approvedStart||!body.equals(arenaDraft.getText().toString().trim())||arenaTarget.getSelectedItemPosition()!=0)return;
     directImageRun=new DirectImageRun(body,key,approvedRounds,approvedStart);directImageRun.begin();
@@ -1118,7 +1118,6 @@ public final class BrowserActivity extends Activity {
   try{return new JSONObject(getSharedPreferences("relay_resume_v1",MODE_PRIVATE).getString(pair,"{}"));}
   catch(JSONException e){return new JSONObject();}
  }
- private void clearRelayCheckpoint(String pair){getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(pair).commit();}
  private void startLive(){startLive(null,-1);}
  private void startLive(String human,int target){startLive(human,target,false);}
  private void startLive(String human,int target,boolean approvedImage){
@@ -1133,7 +1132,6 @@ public final class BrowserActivity extends Activity {
   final String pair=pairKey();if(pair.isEmpty()){tell("全参加AIのスレッドを開いてください");return;}
   final JSONObject saved=relayCheckpoint(pair);
   final boolean hasSaved=saved.has("phase"), resume=human==null&&hasSaved;
-  if(approvedImage&&hasSaved&&!saved.optString("phase").equals("boundary")){tell("前回の中継が未完了です。先にSTARTで再開するか、通常のYOU発言で新規開始してください");return;}
   final boolean[] useResume={resume};
   Runnable launch=()->{
     if(live!=null||bootstrap!=null||relaying||inspecting||clearing||mask!=roomMask||!pair.equals(pairKey())||(imageRun?!imageSendAllowed():attachments.busy()))return;for(int ai:Participants.tabs(mask))if(!top(ai,pages[ai])||!urls[ai].equals(pages[ai].getUrl()))return;
@@ -1227,13 +1225,33 @@ public final class BrowserActivity extends Activity {
   void begin(){if(started||!valid())return;started=true;if(limit!=0)handler.postDelayed(()->{if(active())stopLive("全体タイムアウト");},Math.max(18L,3L*limit+3)*60*1000L);
    if(restoredRun){
     if(imagePending!=0){stopLive("残存添付の自動復元は未対応・公式画面を確認");return;}
-    if("boundary".equals(phase)){atBoundary=true;advance();return;}
-    if("dispatch".equals(phase)){dispatching=true;fill(dispatchTo);return;}
+    if("boundary".equals(phase)){select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
+    if("dispatch".equals(phase)){dispatching=true;if(latest.isEmpty()){fill(dispatchTo);return;}select(who);later(()->resumeSource(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
     if("click".equals(phase)){dispatching=true;recoverClick();return;}
     if("wait".equals(phase)){deadline=android.os.SystemClock.elapsedRealtime()+180000L;select(who);checkPostedThenReply();return;}
    }
    if(queue.pending()){atBoundary=true;advance();return;}
    baseline(Participants.next(mask,first));}
+  void resumeSource(long until){
+   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("再開元回答確認タイムアウト");return;}
+   eval(who,RelayScripts.autoRead(who),r->{
+    if(candidate(r)){
+     if(!lastId[who].equals(r.optString("id"))||!latest.equals(r.optString("text"))){stopLive("停止中に中継元が変化・自動再送なし");return;}
+     fill(dispatchTo);return;
+    }
+    later(()->resumeSource(until),1500);
+   });
+  }
+  void resumeBoundary(long until){
+   if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("再開位置確認タイムアウト");return;}
+   eval(who,RelayScripts.autoRead(who),r->{
+    if(candidate(r)){
+     if(!lastId[who].equals(r.optString("id"))||!latest.equals(r.optString("text"))){stopLive("停止中に回答が変化・新規開始で確認してください");return;}
+     atBoundary=true;advance();return;
+    }
+    later(()->resumeBoundary(until),1500);
+   });
+  }
   void baseline(int tab){
    update(NAMES[tab]+" 基準確認");select(tab);
    BaselineCheck gate=new BaselineCheck();
