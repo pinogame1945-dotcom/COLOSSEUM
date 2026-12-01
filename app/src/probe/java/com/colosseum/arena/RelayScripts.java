@@ -152,8 +152,8 @@ final class RelayScripts {
    }catch(e){delete window[key];return {status:'direct_rejected'};}
    """+"})()";
  }
- static String read(int tab,boolean selectedOnly){if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
- static String autoRead(int tab){if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
+ static String read(int tab,boolean selectedOnly){if(tab==5)return ClaudeScripts.read();if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,selectedOnly,false);}
+ static String autoRead(int tab){if(tab==5)return ClaudeScripts.read();if(tab==4)return DeepSeekScripts.read();if(tab==3)return GrokScripts.read();return readMode(tab,false,true);}
  private static String readMode(int tab,boolean selectedOnly,boolean auto){
   return prelude(tab)+"const selectedOnly="+selectedOnly+";const auto="+auto+";"+(tab==0?"""
    if(!scope){
@@ -240,6 +240,7 @@ final class RelayScripts {
 
 
  static String restoreProbe(int tab){
+  if(tab==5)return ClaudeScripts.restore();
   if(tab==4)return DeepSeekScripts.restore();
   if(tab==3)return GrokScripts.restore();
   return prelude(tab)+"""
@@ -265,8 +266,9 @@ final class RelayScripts {
  }
  static String posted(int tab){return postedMode(tab,false);}
  // Before writing, only a stable current user-post marker and usable composer are required.
- static String destination(int tab){return postedMode(tab,true);}
+ static String destination(int tab){return tab==5?ClaudeScripts.destination():postedMode(tab,true);}
  private static String postedMode(int tab,boolean destination){
+  if(tab==5)return ClaudeScripts.posted();
   if(tab==4)return DeepSeekScripts.posted();
   if(tab==3)return GrokScripts.posted();
   return prelude(tab)+"const destination="+destination+";"+"""
@@ -304,6 +306,7 @@ final class RelayScripts {
    """)+"})()";
  }
  static String blank(int tab){
+  if(tab==5)return ClaudeScripts.blank();
   if(tab==4)return DeepSeekScripts.blank();
   if(tab==3)return GrokScripts.blank();
   return prelude(tab)+"""
@@ -334,6 +337,7 @@ final class RelayScripts {
  }
 
  static String write(int tab,String body,boolean send){
+  if(tab==5)return ClaudeScripts.write(body);
   if(tab==4)return DeepSeekScripts.write(body);
   if(tab==3)return GrokScripts.write(body);
   return prelude(tab)+"const body="+JSONObject.quote(body)+";const send="+send+";"+"""
@@ -364,6 +368,7 @@ final class RelayScripts {
  static String sendPrepared(int tab,String body,boolean click,boolean requireImage){return sendPrepared(tab,body,click,requireImage,"",true);}
  static String sendPrepared(int tab,String body,boolean click,boolean requireImage,String attachmentName,boolean isImage){
   if(requireImage&&tab!=0&&tab!=1)throw new IllegalArgumentException("image target");
+  if(tab==5)return ClaudeScripts.send(body,click);
   if(tab==4)return DeepSeekScripts.send(body,click);
   if(tab==3)return GrokScripts.send(body,click);
   return prelude(tab)+(requireImage?imageGateFunction()+fileGateFunction()+"if(fileGate(scope,"+tab+","+JSONObject.quote(attachmentName)+","+isImage+").imageState!=='preview_ready')return {status:'attachment_not_ready'};":"")+"const body="+JSONObject.quote(body)+";const click="+click+";"+"""
