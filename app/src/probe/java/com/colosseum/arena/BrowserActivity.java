@@ -322,7 +322,7 @@ public final class BrowserActivity extends Activity {
   android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
   android.content.ClipData data=cm.getPrimaryClip();
   CharSequence c=data==null||data.getItemCount()==0?null:data.getItemAt(0).getText();
-  if(c==null||c.toString().trim().isEmpty()||c.length()>16000){tell("コピー済みの文章がありません（16000文字以内）");return;}
+  if(c==null||c.toString().trim().isEmpty()){tell("コピー済みの文章がありません");return;}
   String body=c.toString().trim(),source=src.getUrl(),target=dest.getUrl();
   long ticket=relayGuard.start();if(ticket<0)return;relaying=true;
   String key=RelayGuard.fingerprint(source,target,"",body);
@@ -373,7 +373,7 @@ public final class BrowserActivity extends Activity {
    disarmRelayTimeout();
    if(clearing||selected!=from||!top(from,src)||!sourceUrl.equals(src.getUrl())||!relayOrigin(from,src.getUrl())){stopRelay("source changed");return;}
    JSONObject result=relayResult(value);String body=result.optString("text");
-   if(!"ok".equals(result.optString("status"))||body.trim().isEmpty()||body.length()>16000){
+   if(!"ok".equals(result.optString("status"))||body.trim().isEmpty()){
     stopRelay("read "+result.optString("status","no_result"));tell("取得失敗: "+result.optString("status","no_result")+" / 手動コピーから中継できます。");return;
    }
    String key=RelayGuard.fingerprint(sourceUrl,targetUrl,result.optString("id"),body);
@@ -438,8 +438,8 @@ public final class BrowserActivity extends Activity {
    if(pendingDraft!=p||!sameTarget(p.to,p.dest,p.url)){stopRelay("target changed during check");return;}
    JSONObject result=relayResult(value);String state=result.optString("status","no_result");
    logRelay("send check "+(attempt+1)+" / "+state+relayCounts(result));
-   if(("send_wait".equals(state)||("draft_changed".equals(state)&&attempt<2))&&attempt<7){
-    relayHandler.postDelayed(()->checkPrepared(ticket,p,attempt+1),300);
+   if(("send_wait".equals(state)||("draft_changed".equals(state)&&attempt<2))&&attempt<30){
+    relayHandler.postDelayed(()->checkPrepared(ticket,p,attempt+1),1000);
    }else if("send_ready".equals(state)){
     // Clear resumable state before dispatch: after a possible click, never retry.
     pendingDraft=null;
@@ -484,7 +484,7 @@ public final class BrowserActivity extends Activity {
   EditText seed=new EditText(this);seed.setHint("最初の発言（全参加AIへ）");seed.setMaxLines(4);box.addView(seed);ScrollView formScroll=new ScrollView(this);formScroll.addView(box);
   new AlertDialog.Builder(this).setTitle("新規ARENA").setMessage("現在の自動会話を停止。新規画面に移動し、空のチャットと確認できた場合のみ最初の発言を送ります。確認不能なら手動で新規スレッドを作成して登録してください。作成途中の復元記録は今回の試行に更新されます（AI側のスレッドは削除しません）。").setView(formScroll).setNegativeButton("取消",null).setNeutralButton("手動作成",(d,i)->{int mask=chosen.getAsInt();if(!Participants.valid(mask)){tell("2体以上を選択");return;}stopLive("新規作成");roomId="";roomMask=mask;saveCatalog();loadingRoom=false;replaceMembers(newUrls());showArena(false);tell("各AIで新規チャットを作成後、ARENA一覧から現在のスレッドを登録");}).setPositiveButton("新規作成",(d,i)->{
    int mask=chosen.getAsInt();if(!Participants.valid(mask)){tell("2体以上を選択");return;}String n=name.getText().toString().trim(),body=seed.getText().toString().trim();
-   if(n.isEmpty()||n.length()>60||body.isEmpty()||body.length()>8000){tell("名前1〜60文字、発言1〜8000文字");return;}
+   if(n.isEmpty()||n.length()>60||body.isEmpty()){tell("名前1〜60文字、発言を入力してください");return;}
    if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},711);tell("通知を許可してから新規作成してください");return;}
    stopLive("新規作成");loadingRoom=false;restoreBlocked=false;restoreProbe=null;
    roomMask=mask;String[] previous=currentUrls();
@@ -540,7 +540,7 @@ public final class BrowserActivity extends Activity {
     mutation=true;eval(t,RelayScripts.write(t,seed,false),fill->{String state=fill.optString("status");logRelay("NEW 初回入力 "+displayName(t)+" / "+state+relayCounts(fill));if(!"filled".equals(state)&&!"verify_pending".equals(state)){finishBootstrap("初回入力失敗 "+state);return;}later(()->ready(t,0),500);});
    }),500);
   }
-  void ready(int t,int attempt){if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}eval(t,RelayScripts.sendPrepared(t,seed,false),r->{if(!"send_ready".equals(r.optString("status"))){if(attempt<7){later(()->ready(t,attempt+1),300);return;}finishBootstrap("初回送信準備失敗 "+r.optString("status"));return;}
+  void ready(int t,int attempt){if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}eval(t,RelayScripts.sendPrepared(t,seed,false),r->{if(!"send_ready".equals(r.optString("status"))){if(attempt<30&&"send_wait".equals(r.optString("status"))){later(()->ready(t,attempt+1),1000);return;}finishBootstrap("初回送信準備失敗 "+r.optString("status"));return;}
    if(!writeUrl.equals(tabs.get(t).get(0).getUrl())){finishBootstrap("初回送信前に画面変化");return;}
    eval(t,RelayScripts.sendPrepared(t,seed,true),clicked->{if(!"sent_click".equals(clicked.optString("status"))){finishBootstrap("初回送信状態不明 "+clicked.optString("status"));return;}logRelay("NEW 初回送信 "+displayName(t));step(ais.length+2*index(t)+1,displayName(t)+" 投稿・回答確認中");deadline=android.os.SystemClock.elapsedRealtime()+180000L;later(()->confirm(t),1000);});
   });}
@@ -560,7 +560,7 @@ public final class BrowserActivity extends Activity {
   }
   void confirmAnswer(int t){
    eval(t,RelayScripts.autoRead(t),r->{String u=currentSafe(t);
-    if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&r.optString("text").length()<=16000&&seedIdentity(t,u,r.optString("userId"))){
+    if("ok".equals(r.optString("status"))&&freshUrl(t,u)&&!r.optString("id").isEmpty()&&!r.optString("text").isEmpty()&&seedIdentity(t,u,r.optString("userId"))){
      keepPartial(t,u,r.optString("userId"));String id=r.optString("id"),text=r.optString("text");if(t==3||t==4||t==5){if(id.equals(sampleId[t])&&text.equals(sampleText[t]))answerStable[t]++;else{sampleId[t]=id;sampleText[t]=text;answerStable[t]=1;}if(answerStable[t]<3){later(()->confirm(t),2000);return;}}created[t]=u;answers[t]=r.optString("text");answerIds[t]=r.optString("id");logRelay("NEW 固有URL・初回回答確認 "+displayName(t));
      int pos=index(t);if(pos+1<ais.length){int next=ais[pos+1];step(ais.length+2*(pos+1),displayName(next)+" 初回発言を準備中");sendSeed(next);return;}
      step(total()-1,"ARENA・履歴を保存中");
@@ -568,7 +568,7 @@ public final class BrowserActivity extends Activity {
      for(int ai:ais)if(!created[ai].equals(currentSafe(ai))){finishBootstrap("登録前にスレッドが変化");return;}
      registerRoom(name,created,mask);
      if(findPair(key)==null){finishBootstrap("ARENA保存失敗");return;}
-     String seedKey="seed:"+java.util.UUID.randomUUID();reserveHistory(key,seedKey,"YOU",initialText,mask);for(int ai:ais)markPosted(key,seedKey,ai);getSharedPreferences("mention_rules_v2",MODE_PRIVATE).edit().putInt(key,mask).commit();
+     String seedKey="seed:"+java.util.UUID.randomUUID();reserveHistory(key,seedKey,"YOU",initialText,mask);for(int ai:ais)markPosted(key,seedKey,ai);getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().putInt(key,mask).commit();
      for(int ai:ais)appendHistory(key,displayName(ai),answers[ai],"初回回答",ai+":"+answerIds[ai]);
      // Initial ALL delivery is a separate creation transaction. Record its control
      // requests for the first relay boundary, without queuing ordinary initial mentions.
@@ -690,7 +690,7 @@ public final class BrowserActivity extends Activity {
   JSONObject o=findRoom(roomId);if(o==null){tell("登録済みARENAを選択してください");return;}
   new AlertDialog.Builder(this).setTitle(o.optString("name")).setItems(new String[]{"名前変更","登録・ローカル履歴を削除"},(d,i)->{
    if(i==0)nameDialog("名前変更",o.optString("name"),name->{try{o.put("name",name);saveCatalog();refreshArena();}catch(JSONException e){tell("変更失敗");}});
-   else new AlertDialog.Builder(this).setMessage("AIサービス側のスレッドは削除しません。").setNegativeButton("取消",null).setPositiveButton("削除",(x,y)->{for(int j=0;j<catalog.length();j++)if(catalog.optJSONObject(j)==o){catalog.remove(j);break;}getSharedPreferences("live_arena",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("mention_rules_v2",MODE_PRIVATE).edit().remove(o.optString("key")).apply();roomId="";saveCatalog();arenaRenderedKey="";renderArena(true);refreshArena();}).show();
+   else new AlertDialog.Builder(this).setMessage("AIサービス側のスレッドは削除しません。").setNegativeButton("取消",null).setPositiveButton("削除",(x,y)->{for(int j=0;j<catalog.length();j++)if(catalog.optJSONObject(j)==o){catalog.remove(j);break;}getSharedPreferences("live_arena",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().remove(o.optString("key")).apply();getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().remove(o.optString("key")).apply();roomId="";saveCatalog();arenaRenderedKey="";renderArena(true);refreshArena();}).show();
   }).show();
  }
  private void switchRoom(JSONObject o){
@@ -798,7 +798,7 @@ public final class BrowserActivity extends Activity {
   LinearLayout compose=new LinearLayout(this);compose.setGravity(Gravity.BOTTOM);
   Button paper=compactButton("＋","添付ファイル",()->attachmentMenu());compose.addView(paper,new LinearLayout.LayoutParams(dp(40),dp(48)));
   arenaTarget=new Spinner(this);arenaTarget.setContentDescription("発言先");
-  ArrayAdapter<String> targets=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"ALL","ChatGPT","モガドール"});targets.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(targets);compose.addView(arenaTarget,new LinearLayout.LayoutParams(dp(102),dp(48)));
+  ArrayAdapter<String> targets=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"通常（添付ALL）","ChatGPT","モガドール"});targets.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(targets);compose.addView(arenaTarget,new LinearLayout.LayoutParams(dp(102),dp(48)));
   arenaDraft=new EditText(this);arenaDraft.setTextColor(Color.WHITE);arenaDraft.setHintTextColor(0xffaab0bc);arenaDraft.setTextSize(15);arenaDraft.setHint("YOUとして発言");arenaDraft.setMinLines(1);arenaDraft.setMaxLines(4);arenaDraft.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);compose.addView(arenaDraft,new LinearLayout.LayoutParams(0,-2,1));
   arenaSend=compactButton("送信","発言・予約",()->submitHuman());compose.addView(arenaSend,new LinearLayout.LayoutParams(dp(58),dp(48)));arenaPanel.addView(compose);
   shell.addView(arenaPanel,new FrameLayout.LayoutParams(-1,-1));arenaPanel.setVisibility(View.GONE);buildCreationPanel();
@@ -840,7 +840,7 @@ public final class BrowserActivity extends Activity {
   JSONObject room=findRoom(roomId);roomTitle.setText((room==null?"ARENA 未登録":room.optString("name"))+" · "+members().length+"AI ▾");
   msg=(rounds==0?"無制限":rounds+(members().length==2?"往復":"周"))+" · "+displayName(effectiveStart())+" / "+msg;
   if(live==null&&!loadingRoom&&bootstrap==null&&!roomMatches()&&!restoreBlocked)msg+=" / 別スレッドを表示中・登録または切替";
-  if(live!=null&&live.queue.pending())msg+=" / YOU予約あり";
+  if(live!=null&&(live.queue.pending()||live.pendingHumans.length()>0))msg+=" / YOU予約あり";
   if(live!=null&&live.pauseRequested)msg+=" / PAUSE予約";
   if(!key.isEmpty()&&live==null&&!loadingRoom){for(int i:members()){if(tabs.get(i).isEmpty())continue;String u=tabs.get(i).get(tabs.get(i).size()-1).getUrl();if(u!=null&&ThreadLocation.safe(i,u).isEmpty())msg+=" / "+displayName(i)+" 復元未対応";}}
   if(live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()){
@@ -849,7 +849,7 @@ public final class BrowserActivity extends Activity {
    else if("human_wait".equals(phase)){int requester=checkpoint.optInt("humanWaitFrom",-1);msg="@YOU "+(Participants.has(roomMask,requester)?displayName(requester)+"から回答要求":"人間の回答要求")+" / 発言またはSTART";}
   }
   if(restoreBlocked)msg=lastAutoOutcome;
-  if(targetMask!=roomMask){targetMask=roomMask;ArrayList<String> labels=new ArrayList<>();labels.add("ALL");for(int ai:members())labels.add(displayName(ai));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(adapter);}
+  if(targetMask!=roomMask){targetMask=roomMask;ArrayList<String> labels=new ArrayList<>();labels.add("通常（添付ALL）");for(int ai:members())labels.add(displayName(ai));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);arenaTarget.setAdapter(adapter);}
   if(directImageRun!=null)msg="ファイル一括添付 / "+directImageRun.stage;else if(directBlocked)msg=lastAutoOutcome+" / 公式画面を確認して添付解除";
   if(live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()){
    JSONObject checkpoint=relayCheckpoint(key);
@@ -860,7 +860,7 @@ public final class BrowserActivity extends Activity {
   arenaDraft.setEnabled(directImageRun==null);arenaTarget.setEnabled(directImageRun==null);
   arenaState.setText(msg);renderCreation();arenaStart.setEnabled(!attachments.busy()&&live==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches());arenaPause.setEnabled(live!=null);
   arenaPause.setText(live!=null&&live.pauseRequested?"RESUME":"PAUSE");
-  arenaSend.setEnabled((!attachments.busy()||imageSendAllowed()||directImageAllowed())&&directImageRun==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()&&(live==null||!live.queue.pending()));
+  arenaSend.setEnabled((!attachments.busy()||imageSendAllowed()||directImageAllowed())&&directImageRun==null&&bootstrap==null&&!loadingRoom&&!key.isEmpty()&&roomMatches()&&(live==null||arenaTarget.getSelectedItemPosition()==0||!live.queue.pending()));
   if(arenaOpen&&!key.equals(arenaRenderedKey))renderArena(true);
  }
  private void renderArena(boolean scrollEnd){
@@ -1141,19 +1141,20 @@ public final class BrowserActivity extends Activity {
   }
  }
  private int humanTargets(String body,int target,int mask,boolean attachment){
-  int explicit=attachment?0:MentionRouting.targets(body,mask,-1);return explicit!=0?explicit:target<0?mask:1<<target;
+  int explicit=attachment?0:MentionRouting.targets(body,mask,-1);return attachment?mask:explicit!=0?explicit:target<0?0:1<<target;
  }
  private void submitHuman(){
   if(directImageRun!=null)return;
   if(attachments.busy()&&!imageSendAllowed()&&!directImageAllowed()){tell("両AIへのファイル受け渡しを完了してください");return;}
   String body=arenaDraft.getText().toString().trim();if(body.isEmpty())return;
-  if(body.length()>8000){tell("参加発言は8000文字以内");return;}
+  
   int pos=arenaTarget.getSelectedItemPosition();int target=pos<=0?-1:members()[pos-1];
   if(live==null){if(directImageAllowed()){if(target>=0){tell("添付付き発言はALLを選択してください");return;}beginDirectImage(body);return;}if(imageSendAllowed()&&target>=0){tell("添付付き発言は全員を選択してください");return;}startLive(body,target);return;}
   LiveRelay run=live;
   int remaining=run.remaining()-(run.dispatching?1:0);
   int chosen=humanTargets(body,target,run.mask,false);
-  if(!run.queue.offerTargets(body,chosen,remaining,Participants.next(run.mask,run.who),run.mask)){tell("予約済み、または残り送信回数が不足しています");return;}
+  if(chosen==0){if(!run.reserveNormal(body))return;arenaDraft.setText("");logRelay("AUTO YOUの発言を予約・輪番維持");refreshArena();if(run.atBoundary)run.advance();return;}
+  if(!run.queue.offerTargets(body,chosen,remaining,run.flow.next,run.mask)){tell("予約済み、または残り送信回数が不足しています");return;}
   run.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(run.pair,run.humanKey,"YOU",body,chosen);arenaDraft.setText("");run.humanClickIssued=false;if(!run.persist())return;logRelay("AUTO YOUの発言を予約");refreshArena();if(run.atBoundary)run.advance();
  }
 
@@ -1175,7 +1176,7 @@ public final class BrowserActivity extends Activity {
   int from=effectiveStart();
   final String pair=pairKey();if(pair.isEmpty()){tell("全参加AIのスレッドを開いてください");return;}
   final JSONObject saved=relayCheckpoint(pair);
-  final boolean hasSaved=saved.has("phase"), resume=human==null&&hasSaved;
+  final boolean hasSaved=saved.has("phase"), resume=hasSaved&&(human==null||!imageRun&&"human_wait".equals(saved.optString("phase"))&&saved.optInt("engineVersion")==37);
   if(human==null&&"ended".equals(saved.optString("phase"))){tell("議論は@STOPで終了済みです。YOUの新規発言から開始してください");return;}
   final boolean[] useResume={resume};
   Runnable launch=()->{
@@ -1185,7 +1186,10 @@ public final class BrowserActivity extends Activity {
     boolean finished=useResume[0]&&savedLimit>0&&savedSent>=savedLimit&&("boundary".equals(saved.optString("phase"))||"human_wait".equals(saved.optString("phase")));
     live=new LiveRelay(pages,urls,useResume[0]?saved.optInt("first",from):from,pair,useResume[0]&&!finished?savedLimit:freshLimit,mask);
     if(useResume[0]){try{live.restore(saved,finished);}catch(Exception e){live=null;tell("再開記録を復元できません。新規開始を選択してください");return;}}
-    if(human!=null){int chosen=humanTargets(human,target,mask,imageRun);if(!live.queue.offerTargets(human,chosen,live.remaining(),Participants.next(mask,from),mask)){live=null;tell("発言先または回数が不正");return;}}
+    int chosen=human==null?0:humanTargets(human,target,mask,imageRun);
+    if(human!=null&&useResume[0]&&live.flow.directed())chosen=0;
+    if(human!=null&&chosen!=0&&!live.queue.offerTargets(human,chosen,live.remaining(),live.flow.next,mask)){live=null;tell("発言先または回数が不正");return;}
+    if(!useResume[0]&&saved.optInt("engineVersion")==37){JSONArray old=saved.optJSONArray("pendingHumans");if(old!=null)live.pendingHumans=old;}
      if(!useResume[0]&&(hasSaved||human!=null)){
       // Explicit replacement: prevent a discarded click/wait checkpoint from
       // becoming resumable if the following history/checkpoint write fails.
@@ -1193,7 +1197,7 @@ public final class BrowserActivity extends Activity {
       try{JSONArray a=history(pair);int n=MentionRouting.abandonPrevious(a);DeliveryEngine.cancelClosed(a,mask);if(!saveHistory(pair,a)){live=null;tell("旧配送要求の終了保存に失敗");return;}logRelay("AUTO 新規開始・旧配送要求終了 "+n+" / 会話履歴保持");}
       catch(JSONException e){live=null;tell("旧配送要求の終了に失敗");return;}
      }
-     if(human!=null){int chosen=humanTargets(human,target,mask,imageRun);live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,chosen);arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
+     if(human!=null){if(chosen==0){if(!live.addNormal(human)){live=null;tell("発言予約失敗");return;}}else{live.humanKey="you:"+java.util.UUID.randomUUID();reserveHistory(pair,live.humanKey,"YOU",human,chosen);}arenaDraft.setText("");}if(imageRun){live.imagePending=Participants.LEGACY;live.attachmentName=attachments.originalName();live.attachmentIsImage=attachments.image();live.directAttachment=directDeliveredMask==3;attachments.note("PICK clear reason=relay_started");attachments.clear();resetAttachmentSequence();}if(!live.checkpoint()){live=null;tell("再開記録の保存に失敗");return;}autoStatus.setVisibility(View.VISIBLE);attach();live.update("常駐サービス起動中");
     try{LiveRelayService.launch(this);final LiveRelay run=live;if(run!=null)run.handler.postDelayed(()->{if(run.active()&&!run.started)stopLive("常駐サービス起動タイムアウト");},12000);}catch(Exception e){stopLive("常駐サービス起動失敗");}
    };
   if(approvedImage){if(imageRun)launch.run();return;}
@@ -1231,6 +1235,7 @@ public final class BrowserActivity extends Activity {
  }
  private final class LiveRelay {
   final WebView[] pages;final String[] urls;final int first,limit,mask;final String pair;
+  final ConversationFlow flow;JSONArray pendingHumans=new JSONArray();String dispatchKind="";long sendReadyUntil=0;
   final HumanQueue queue=new HumanQueue();final java.util.ArrayList<String> deliveryKeys=new java.util.ArrayList<>(),requestKeys=new java.util.ArrayList<>();boolean teachRules=false;
   boolean pauseRequested=false,atBoundary=false,dispatching=false,humanClickIssued=false;
    int humanWaitFrom=-1;
@@ -1241,10 +1246,13 @@ public final class BrowserActivity extends Activity {
   int sent=0,who,dispatchTo=-1,initialScan=0;String body="",stableId="",stableText="",stableUser="",phase="initial";int stable=0,mismatch=0;
   boolean restoredRun=false;
   long deadline=0;boolean started=false;
-  LiveRelay(WebView[] p,String[] u,int f,String k,int max,int m){pages=p;urls=u;first=f;who=f;pair=k;limit=max;mask=m;}
+  LiveRelay(WebView[] p,String[] u,int f,String k,int max,int m){pages=p;urls=u;first=f;who=f;pair=k;limit=max;mask=m;flow=new ConversationFlow(m,f);}
+  boolean addNormal(String text){try{pendingHumans.put(new JSONObject().put("id","you:"+java.util.UUID.randomUUID()).put("author","YOU").put("body",text).put("mode","発言").put("time",System.currentTimeMillis()).put("contextOnly",true).put("targets",0).put("posted",0));return true;}catch(JSONException e){return false;}}
+  boolean reserveNormal(String text){return addNormal(text)&&persist();}
+  boolean flushNormal(){if(pendingHumans.length()==0)return true;JSONArray a=history(pair);for(int i=0;i<pendingHumans.length();i++){JSONObject e=pendingHumans.optJSONObject(i);if(e!=null&&ArenaHistory.find(a,e.optString("id"))==null)a.put(e);}if(!saveHistory(pair,a)){stopLive("YOU発言保存失敗");return false;}pendingHumans=new JSONArray();return persist();}
   boolean checkpoint(){
    try{
-    JSONObject o=new JSONObject().put("engineVersion",36).put("phase",phase).put("humanWaitFrom",humanWaitFrom).put("mask",mask).put("first",first).put("who",who).put("to",dispatchTo).put("limit",limit).put("sent",sent)
+    JSONObject o=new JSONObject().put("engineVersion",37).put("flow",flow.snapshot()).put("pendingHumans",pendingHumans).put("dispatchKind",dispatchKind).put("phase",phase).put("humanWaitFrom",humanWaitFrom).put("mask",mask).put("first",first).put("who",who).put("to",dispatchTo).put("limit",limit).put("sent",sent)
      .put("latest",latest).put("latestKey",latestKey).put("author",dispatchAuthor).put("humanKey",humanKey).put("receiptKey",receiptKey).put("contextKey",contextKey).put("beforePost",beforePost).put("confirmedPost",confirmedPost).put("receiptDone",receiptDone).put("body",body)
      .put("imagePending",imagePending).put("directAttachment",directAttachment).put("attachmentName",attachmentName).put("attachmentIsImage",attachmentIsImage)
      .put("queueText",queue.text()).put("queueTarget",queue.target()).put("queueUntouched",queue.untouched());
@@ -1259,6 +1267,7 @@ public final class BrowserActivity extends Activity {
    }catch(Exception e){flight.record("RESUME SAVE ERROR");return false;}
   }
   void restore(JSONObject o,boolean finished)throws JSONException{
+   if(o.optInt("engineVersion")!=37)throw new JSONException("旧通信仕様・新規開始が必要");flow.restore(o.optJSONObject("flow"));JSONArray pendingNormal=o.optJSONArray("pendingHumans");if(pendingNormal!=null)pendingHumans=pendingNormal;dispatchKind=o.optString("dispatchKind");
    phase=o.getString("phase");humanWaitFrom=o.optInt("humanWaitFrom",-1);who=o.getInt("who");dispatchTo=o.optInt("to",-1);sent=finished?0:o.getInt("sent");
    if(o.getInt("mask")!=mask||!Participants.has(mask,first)||!Participants.has(mask,who)||sent<0||limit<0||!java.util.Arrays.asList("initial","boundary","dispatch","click","wait","human_wait").contains(phase)||(("dispatch".equals(phase)||"click".equals(phase))&&!Participants.has(mask,dispatchTo)))throw new JSONException("resume state");
    latest=o.optString("latest");latestKey=o.optString("latestKey");dispatchAuthor=o.optString("author");humanKey=o.optString("humanKey");receiptKey=o.optString("receiptKey");contextKey=o.optString("contextKey");beforePost=o.optString("beforePost");confirmedPost=o.optString("confirmedPost");receiptDone=o.optBoolean("receiptDone");body=o.optString("body");
@@ -1271,7 +1280,7 @@ public final class BrowserActivity extends Activity {
    queue.restore(o.optString("queueText"),o.optInt("queueTarget",-1),pending,mask,o.optBoolean("queueUntouched"));
    JSONArray delivery=o.optJSONArray("deliveryKeys");if(delivery!=null)for(int i=0;i<delivery.length();i++)deliveryKeys.add(delivery.getString(i));teachRules=o.optBoolean("teachRules")&&body.startsWith(MentionRouting.rules(mask));
    JSONArray requests=o.optJSONArray("requestKeys");if(requests!=null)for(int i=0;i<requests.length();i++)requestKeys.add(requests.getString(i));
-   if(java.util.Arrays.asList("dispatch","click","wait").contains(phase)&&(o.optInt("engineVersion")!=36||requestKeys.isEmpty()))throw new JSONException("旧配送記録・新規開始が必要");
+   if(java.util.Arrays.asList("dispatch","click","wait").contains(phase)&&(o.optInt("engineVersion")!=37||requestKeys.isEmpty()))throw new JSONException("旧配送記録・新規開始が必要");
    restoredRun=true;
   }
   boolean persist(){if(checkpoint())return true;stopLive("再開記録保存失敗・送信停止");return false;}
@@ -1288,12 +1297,12 @@ public final class BrowserActivity extends Activity {
   void begin(){if(started||!valid())return;started=true;if(limit!=0)handler.postDelayed(()->{if(active())stopLive("全体タイムアウト");},Math.max(18L,3L*limit+3)*60*1000L);
    if(restoredRun){
     if(imagePending!=0){stopLive("残存添付の自動復元は未対応・公式画面を確認");return;}
-    if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
+    if("boundary".equals(phase)||"human_wait".equals(phase)){phase="boundary";if(latest.isEmpty()){atBoundary=true;advance();return;}select(who);update(NAMES[who]+" 再開位置確認");later(()->resumeBoundary(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
     if("dispatch".equals(phase)){dispatching=true;if(latest.isEmpty()){fill(dispatchTo);return;}select(who);later(()->resumeSource(android.os.SystemClock.elapsedRealtime()+180000L),400);return;}
     if("click".equals(phase)){dispatching=true;recoverClick();return;}
     if("wait".equals(phase)){deadline=android.os.SystemClock.elapsedRealtime()+180000L;select(who);checkPostedThenReply();return;}
    }
-   if(queue.pending()){atBoundary=true;advance();return;}
+   if(queue.pending()||pendingHumans.length()>0){phase="boundary";atBoundary=true;advance();return;}
    baseline(first);}
   void resumeSource(long until){
    if(android.os.SystemClock.elapsedRealtime()>=until){stopLive("再開元回答確認タイムアウト");return;}
@@ -1333,7 +1342,7 @@ public final class BrowserActivity extends Activity {
     who=tab;stableId="";stableText="";stable=0;deadline=android.os.SystemClock.elapsedRealtime()+180000L;waitReply(true);
    });
   }
-  boolean candidate(JSONObject r){String text=r.optString("text");return "ok".equals(r.optString("status"))&&"candidate".equals(r.optString("kind"))&&!r.optString("id").isEmpty()&&!text.trim().isEmpty()&&text.length()<=16000;}
+  boolean candidate(JSONObject r){String text=r.optString("text");return "ok".equals(r.optString("status"))&&"candidate".equals(r.optString("kind"))&&!r.optString("id").isEmpty()&&!text.trim().isEmpty();}
   void eval(int tab,String js,java.util.function.Consumer<JSONObject> cb){
    if(!valid())return;
    final boolean[] done={false};
@@ -1368,14 +1377,16 @@ public final class BrowserActivity extends Activity {
        if(event==null){event=new JSONObject().put("id",replyKey).put("author",displayName(who)).put("body",text).put("mode","回答確認").put("time",System.currentTimeMillis());ledger.put(event);}
        else if(!text.equals(event.optString("body"))){stopLive("同一回答IDの本文変化・自動再送なし");return;}
        if(!initial)DeliveryEngine.complete(ledger,requestKeys,who,userId,event);
-       MentionRouting.plan(event,mask);DeliveryEngine.schedule(event,mask);
-       if(!saveHistory(pair,ledger)){stopLive("回答・配送状態保存失敗");return;}
+       JSONObject previousFlow=flow.snapshot();
+       if(!initial||!event.optBoolean("routePlanned")&&!MentionRouting.closed(event))flow.afterReply(event,who,!initial&&"human".equals(dispatchKind));
+       else flow.next=Participants.next(mask,who);
+       if(!saveHistory(pair,ledger)){flow.restore(previousFlow);stopLive("回答・配送状態保存失敗");return;}
       }catch(JSONException e){stopLive("回答と依頼の対応保存失敗");return;}
       lastId[who]=id;lastUserId[who]=userId;seen.add(replyKey);
       latestKey=replyKey;latest=text;
       logRelay("AUTO 回答確認 "+NAMES[who]+" / "+text.length()+" chars / "+(initial?"initial":r.optString("userSource")));
       if(!initial)logRelay("AUTO DELIVERY COMPLETE "+requestTrace(who)+" reply="+replyKey);
-      if(initial&&!queue.pending()&&MentionRouting.pending(ledger,mask)==null&&MentionRouting.pendingControl(ledger,mask,MentionRouting.YOU)==null&&MentionRouting.pendingControl(ledger,mask,MentionRouting.STOP)==null){
+      if(initial&&!queue.pending()&&pendingHumans.length()==0&&!flow.directed()&&MentionRouting.pendingControl(ledger,mask,MentionRouting.YOU)==null&&MentionRouting.pendingControl(ledger,mask,MentionRouting.STOP)==null){
        int to=Participants.next(mask,who);
        JSONObject prior=ArenaHistory.find(history(pair),latestKey);
        if(prior!=null&&(MentionRouting.cancelled(prior,to)||(prior.optInt("posted")&(1<<to))!=0||prior.optInt("route")!=0&&MentionRouting.pendingMask(prior,mask)==0)){
@@ -1405,7 +1416,7 @@ public final class BrowserActivity extends Activity {
    try{JSONArray a=history(pair);DeliveryEngine.posted(a,requestKeys,who,confirmedPost);MentionRouting.confirm(a,deliveryKeys,receiptKey,who);
     if(!saveHistory(pair,a)){stopLive("共有履歴保存失敗");return;}}
    catch(JSONException e){stopLive("共有履歴・投稿ID保存失敗");return;}
-   if(teachRules){android.content.SharedPreferences prefs=getSharedPreferences("mention_rules_v2",MODE_PRIVATE);if(!prefs.edit().putInt(pair,prefs.getInt(pair,0)|(1<<who)).commit()){stopLive("通信規約保存失敗");return;}}
+   if(teachRules){android.content.SharedPreferences prefs=getSharedPreferences("mention_rules_v3",MODE_PRIVATE);if(!prefs.edit().putInt(pair,prefs.getInt(pair,0)|(1<<who)).commit()){stopLive("通信規約保存失敗");return;}}
    receiptDone=true;logRelay("AUTO 投稿確認 "+NAMES[who]);logRelay("AUTO DELIVERY POSTED "+requestTrace(who)+" post="+confirmedPost);persist();
   }
   void checkPostedThenReply(){
@@ -1422,10 +1433,10 @@ public final class BrowserActivity extends Activity {
    if(job==null){stopLive("配送要求なし・自動再送なし");return false;}
    int to=job.to;String request=job.primary();JSONObject event=ArenaHistory.find(a,request);
    if(event==null){stopLive("発言履歴なし");return false;}
-   dispatchAuthor=event.optString("author");
-   teachRules=(getSharedPreferences("mention_rules_v2",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
-   MentionRouting.Delivery d=DeliveryEngine.envelope(a,job,teachRules,mask);
-   if(d.body.length()>16000){stopLive("未共有履歴を含む送信文が16000文字を超過・省略なし");return false;}
+   dispatchAuthor=event.optString("author");dispatchKind=job.kind;
+   teachRules=(getSharedPreferences("mention_rules_v3",MODE_PRIVATE).getInt(pair,0)&(1<<to))==0;
+   MentionRouting.Delivery d=DeliveryEngine.conversationEnvelope(a,job,teachRules,mask);
+   
    try{DeliveryEngine.begin(a,job);if(!saveHistory(pair,a)){stopLive("配送要求保存失敗");return false;}}
    catch(JSONException e){stopLive("配送要求の重複または状態不正・自動再送なし");return false;}
    body=d.body;deliveryKeys.clear();deliveryKeys.addAll(d.keys);requestKeys.clear();requestKeys.addAll(job.keys);receiptKey=request;contextKey="";receiptDone=false;confirmedPost="";
@@ -1434,6 +1445,7 @@ public final class BrowserActivity extends Activity {
   }
   void advance(){
    if(!valid()||!atBoundary)return;
+   if(!flushNormal())return;
    JSONArray controls=history(pair);
    JSONObject end=MentionRouting.pendingControl(controls,mask,MentionRouting.STOP);
    if(end!=null){
@@ -1443,7 +1455,7 @@ public final class BrowserActivity extends Activity {
     stopLive("@STOP "+end.optString("author")+" 議論終了");return;
    }
    JSONObject ask=MentionRouting.pendingControl(controls,mask,MentionRouting.YOU);
-   if(ask!=null&&(MentionRouting.controlJob(ask,mask)==null||remaining()==0)){
+   if(ask!=null&&(!flow.collecting()||remaining()==0)){
     phase="human_wait";humanWaitFrom=MentionRouting.author(ask.optString("author"));if(!persist())return;
     try{MentionRouting.consumeControl(ask);if(!saveHistory(pair,controls)){stopLive("@YOU 状態保存失敗");return;}}
     catch(JSONException e){stopLive("@YOU 状態保存失敗");return;}
@@ -1457,22 +1469,15 @@ public final class BrowserActivity extends Activity {
    if(!humanPending)humanKey="";
    beforePost="";restoredRun=false;
    JSONArray a=history(pair);
-   // A single scheduler uses durable per-target request records. The human queue
-   // only reserves a user message and its chosen recipient order.
+   DeliveryEngine.Job job;
    try{
-    int retired=MentionRouting.retireStaleAttempts(a);DeliveryEngine.cancelClosed(a,mask);
-    for(int i=0;i<a.length();i++){JSONObject e=a.optJSONObject(i);if(e!=null&&MentionRouting.author(e.optString("author"))>=0)DeliveryEngine.schedule(e,mask);}
-    if(humanPending){JSONObject h=ArenaHistory.find(a,humanKey);if(h==null){stopLive("予約IDなし");return;}DeliveryEngine.schedule(h,mask);}
-    if(retired>0){if(!saveHistory(pair,a)){stopLive("旧配送要求の終了保存に失敗");return;}logRelay("AUTO 旧未確認配送を終了 "+retired+" / 自動再送なし");}
-   }catch(JSONException e){stopLive("配送キュー構築失敗");return;}
-   JSONObject humanControl=MentionRouting.pendingControl(a,mask,MentionRouting.YOU);
-   DeliveryEngine.Job job=DeliveryEngine.next(a,mask,humanKey,humanPending?queue.next():-1,humanControl);
-   if(job==null&&(humanPending||humanControl!=null)){stopLive("予約配送要求を確認できない・自動再送なし");return;}
-   if(job==null){
-    try{job=DeliveryEngine.fallback(ArenaHistory.find(a,latestKey),Participants.next(mask,who));}
-    catch(JSONException e){stopLive("通常配送要求保存失敗");return;}
-    if(job==null){stopLive("配送要求終了・新規発言待ち");return;}
-   }
+    // Historical ledger entries are receipts, not a source of new speaking rights.
+    if(humanPending&&!flow.directed()){
+     JSONObject h=ArenaHistory.find(a,humanKey);if(h==null)throw new JSONException("予約IDなし");
+     job=ConversationFlow.direct(a,humanKey,queue.next(),"human");
+    }else job=flow.job(a,latestKey);
+   }catch(JSONException e){stopLive("配送順序確認失敗・自動再送なし");return;}
+   if(job==null){stopLive("配送要求終了・新規発言待ち");return;}
    int next=job.to;
    if(ArenaHistory.find(a,job.primary()).optInt("route")!=0)logRelay("AUTO MENTION "+ArenaHistory.find(a,job.primary()).optString("author")+" → "+displayName(next));
    if(!prepareDelivery(a,job))return;
@@ -1552,16 +1557,17 @@ public final class BrowserActivity extends Activity {
     });
   }
   void readyToSend(int to,int attempt){
+   if(attempt==0)sendReadyUntil=android.os.SystemClock.elapsedRealtime()+30000L;
    final boolean requireImage=(imagePending&(1<<to))!=0;
     if(requireImage&&!"YOU".equals(dispatchAuthor)){stopLive("添付付き発言の送信順序不一致");return;}
     final boolean checkPreview=requireImage&&!directAttachment;
     eval(to,RelayScripts.sendPrepared(to,body,false,checkPreview,attachmentName,attachmentIsImage),r->{
     String state=r.optString("status");
     if(requireImage&&directAttachment&&"send_wait".equals(state)&&attempt<180){if(attempt==0||attempt%10==0)update(NAMES[to]+" 送信ボタン待ち");later(()->readyToSend(to,attempt+1),1000);return;}
-    if(("send_wait".equals(state)||checkPreview&&"attachment_not_ready".equals(state))&&attempt<7){later(()->readyToSend(to,attempt+1),300);return;}
+    if(("send_wait".equals(state)||checkPreview&&"attachment_not_ready".equals(state))&&android.os.SystemClock.elapsedRealtime()<sendReadyUntil){if(attempt%5==0)update(NAMES[to]+" 送信ボタン待ち");later(()->readyToSend(to,attempt+1),1000);return;}
     if(!"send_ready".equals(state)){stopLive("未送信 "+state+relayCounts(r));return;}
     logRelay("AUTO send ready "+NAMES[to]+relayCounts(r));
-    if("YOU".equals(dispatchAuthor))humanClickIssued=true;
+    if("human".equals(dispatchKind))humanClickIssued=true;
     phase="click";dispatchTo=to;if(!persist())return;
     eval(to,RelayScripts.sendPrepared(to,body,true,checkPreview,attachmentName,attachmentIsImage),clicked->{
      if(!"sent_click".equals(clicked.optString("status"))){
@@ -1578,7 +1584,7 @@ public final class BrowserActivity extends Activity {
    catch(JSONException e){stopLive("配送待ち状態不正・自動再送なし");return;}
    logRelay("AUTO DELIVERY WAIT "+requestTrace(to));
    if((imagePending&(1<<to))!=0){imagePending&=~(1<<to);logRelay("AUTO attachment send clicked "+NAMES[to]);}
-   if("YOU".equals(dispatchAuthor)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
+   if("human".equals(dispatchKind)){queue.sent();if(!queue.pending()){humanKey="";humanClickIssued=false;}}
    dispatching=false;sent++;who=to;stable=0;mismatch=0;stableId="";stableText="";phase="wait";deadline=android.os.SystemClock.elapsedRealtime()+180000L;
    if(!persist())return;
    update(NAMES[to]+" 回答生成待ち（投稿確認中）");later(()->checkPostedThenReply(),500);
@@ -1786,7 +1792,7 @@ public final class BrowserActivity extends Activity {
  private void external(){new AlertDialog.Builder(this).setMessage("外部ブラウザのログイン状態はWebViewと共有されません。比較用に公式入口を開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(HOMES[selected])));}catch(Exception e){Toast.makeText(this,"外部ブラウザを起動できません",Toast.LENGTH_SHORT).show();}}).show();}
  private void mark(){String[] choices={"未判定","表示のみ成功","ログイン成功","再起動後も維持","ログイン失敗"};final int n=selected;new AlertDialog.Builder(this).setTitle(NAMES[n]+" 手動判定").setItems(choices,(d,i)->{results[n]=choices[i];getPreferences(MODE_PRIVATE).edit().putString("result"+n,choices[i]).apply();refresh();}).show();}
  private void summary(){StringBuilder b=new StringBuilder();for(int i=0;i<NAMES.length;i++)b.append(NAMES[i]).append(": ").append(results[i]).append("\n");new AlertDialog.Builder(this).setTitle("手動試験結果").setMessage(b.toString()).setPositiveButton("閉じる",null).show();}
- private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先とARENA履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<NAMES.length;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("mention_rules_v2",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";roomMask=Participants.LEGACY;loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<NAMES.length;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
+ private void reset(){new AlertDialog.Builder(this).setMessage("全タブのCookie、Webストレージ、判定、復元先とARENA履歴を削除します。").setNegativeButton("取消",null).setPositiveButton("初期化",(d,i)->{stopRelay("初期化");pendingDraft=null;clearing=true;for(int j=0;j<NAMES.length;j++){lastInspection[j]="";inspectionStates.get(j).clear();}destroyViews(true);WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(removed->{CookieManager.getInstance().flush();getPreferences(MODE_PRIVATE).edit().clear().apply();java.util.Arrays.fill(restored,"");getSharedPreferences("live_arena",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("mention_rules_v3",MODE_PRIVATE).edit().clear().apply();getSharedPreferences("relay_resume_v1",MODE_PRIVATE).edit().clear().apply();catalog=new JSONArray();roomId="";roomMask=Participants.LEGACY;loadingRoom=false;restoreProbe=null;restoreBlocked=false;getSharedPreferences("arena_catalog",MODE_PRIVATE).edit().clear().apply();arenaRenderedKey="";arenaMessages.removeAllViews();arenaDraft.setText("");for(int j=0;j<NAMES.length;j++){states[j]="未読込";results[j]="未判定";}clearing=false;if(!isFinishing()&&!isDestroyed())select(0);});}).show();}
  private void destroyViews(boolean clear){resetAttachmentSequence();attachments.clear();frame.removeAllViews();for(ArrayList<WebView> s:tabs){for(WebView w:s){w.stopLoading();if(clear){w.clearCache(true);w.clearHistory();w.clearFormData();}w.destroy();}s.clear();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
