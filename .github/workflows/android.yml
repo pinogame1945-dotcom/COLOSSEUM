@@ -2,7 +2,7 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/v038-arena-runtime-ownership]
+    branches: [main, feature/v038-arena-runtime-ownership, feature/v039-two-arena-preview]
 permissions:
   contents: read
 concurrency:
@@ -54,8 +54,9 @@ jobs:
       - name: Test arena runtime ownership (JVM)
         run: |
           mkdir -p "$RUNNER_TEMP/arena-runtime-test"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/arena-runtime-test" app/src/probe/java/com/colosseum/arena/ArenaRunRegistry.java tests/ArenaRunRegistryTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/arena-runtime-test" app/src/probe/java/com/colosseum/arena/ArenaRunRegistry.java app/src/probe/java/com/colosseum/arena/ArenaSlotPlan.java tests/ArenaRunRegistryTest.java tests/ArenaSlotPlanTest.java
           java -cp "$RUNNER_TEMP/arena-runtime-test" com.colosseum.arena.ArenaRunRegistryTest
+          java -cp "$RUNNER_TEMP/arena-runtime-test" com.colosseum.arena.ArenaSlotPlanTest
       - name: Test arena history (JVM mock JSON)
         run: |
           mkdir -p "$RUNNER_TEMP/history-test"
