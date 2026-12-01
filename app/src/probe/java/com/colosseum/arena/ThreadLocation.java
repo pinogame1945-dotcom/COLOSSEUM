@@ -29,8 +29,9 @@ final class ThreadLocation {
    URI u=new URI(raw);String host=u.getHost(),path=u.getRawPath();
    if(!"https".equalsIgnoreCase(u.getScheme())||host==null||u.getRawUserInfo()!=null||u.getPort()!=-1&&u.getPort()!=443||path==null)return "";
    host=host.toLowerCase(Locale.ROOT);
-   boolean official=tab==0?(host.equals("chatgpt.com")||host.equals("www.chatgpt.com")):tab==1?(host.equals("muse.ai")||host.endsWith(".muse.ai")):tab==2?host.equals("gemini.google.com"):tab==3?host.equals("grok.com"):tab==4&&host.equals("chat.deepseek.com");
+   boolean official=tab==0?(host.equals("chatgpt.com")||host.equals("www.chatgpt.com")):tab==1?(host.equals("muse.ai")||host.endsWith(".muse.ai")):tab==2?host.equals("gemini.google.com"):tab==3?host.equals("grok.com"):tab==4?host.equals("chat.deepseek.com"):tab==5&&host.equals("claude.ai");
    if(!official||!path.matches("/[A-Za-z0-9_./~-]*")||path.contains("..")||path.matches("(?i).*/(auth|oauth|oauth2|login|log-in|logout|signin|sign-in|signup|sign-up|callback|account|settings|billing|payment|reset|verify|token|session|share|invite)(/.*)?"))return "";
+   if(tab==5)return path.matches("/chat/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?")?"https://"+host+path:"";
    if(tab==4)return path.matches("/a/chat/s/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?")?"https://"+host+path:"";
    if(tab==3)return path.matches("/c/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?")?"https://"+host+path:"";
    if(tab==1&&path.matches("(?i)/thread/new/?"))return "";
