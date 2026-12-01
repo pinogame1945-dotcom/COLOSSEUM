@@ -13,7 +13,10 @@ function run(ambiguous=false,restricted=false,withComposer=false,mode='plain'){
   const content=el('answer',{}, {'[data-chatgpt-selection-message-id]':[marker]});
   const user=el('hello\nCopy Edit',{}, {'.whitespace-pre-wrap':ambiguous?[el('hello'),el('other')]:[el('hello')]});
   const state=el('',{'data-talvt-turn-state':'complete'});
-  const turn=el('',{}, {'[data-response-body]':[content],'[data-talvt-turn-state]':[state],'[data-search-result-target]':[user]});
+  const extra=el('extra',{}, {'[data-chatgpt-selection-message-id]':[mode==='alternatives'?el('',{'data-chatgpt-selection-message-id':'other'}):marker]});
+  const fallback=el('answer',{'data-message-author-role':'assistant','data-message-id':'answer-2'});
+  const bodies=mode==='no-body'||mode==='fallback'?[]:mode==='multi'||mode==='alternatives'?[content,extra]:[content];
+  const turn=el('',{'data-turn-key':'post-2'}, {'[data-response-body]':bodies,'[data-message-author-role="assistant"]':mode==='fallback'?[fallback]:[],'[data-talvt-turn-state]':[state],'[data-search-result-target]':[user]});
   doc=el('',{}, {'[data-thread-scroll-footer]':restricted&&!withComposer?[]:[scope],'[data-virtualized-turn]':[turn]});
   if(restricted)doc.body=el('一時的な制限により、このチャットを読み込めません。 しばらくしてからもう一度試してください。');
  }else{
@@ -40,5 +43,11 @@ if(tab===1){
  assert.equal(run(false,false,false,'busy').status,'generating');
 }
 assert.equal(run(true).user,'');
-if(tab===0){assert.equal(run(false,true).status,'service_restricted');assert.equal(run(false,true,true).status,'ok');}
+if(tab===0){
+ assert.equal(run(false,true).status,'service_restricted');assert.equal(run(false,true,true).status,'ok');
+ const multiple=run(false,false,false,'multi');assert.equal(multiple.status,'ok');assert.equal(multiple.text,'answer\n\nextra');assert.equal(multiple.id,'answer-2');assert.equal(multiple.userId,'post-2');
+ assert.equal(run(false,false,false,'alternatives').status,'response_ambiguous');
+ assert.equal(run(false,false,false,'fallback').text,'answer');
+ assert.equal(run(false,false,false,'no-body').status,'response_missing');
+}
 console.log('PASS auto prompt fixture',tab);
