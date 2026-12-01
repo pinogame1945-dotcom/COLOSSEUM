@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.colosseum.arena'
  compileSdk 35
- defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 42; versionName '0.32.0-claude-probe' }
+ defaultConfig { applicationId 'com.colosseum.arena'; minSdk 26; targetSdk 34; versionCode 43; versionName '0.33.0-claude-arena' }
  if (System.getenv('COLOSSEUM_SIGN_STORE')) {
   signingConfigs {
    debug {
