@@ -5,14 +5,27 @@ import java.util.*;
 final class MentionRouting {
  static String name(int i){return i==0?"ChatGPT":i==1?"モガドール":i==3?"Grok":i==4?"DeepSeek":"Claude";}
  static int author(String s){for(int i:new int[]{0,1,3,4,5})if(name(i).equals(s))return i;return -1;}
- static int targets(String text,int mask,int from){
-  String[] lines=text.trim().split("\\R",-1);if(lines.length==0)return 0;
+ static final int NONE=0,YOU=1,STOP=2;
+ private static String[] tokens(String text){
+  String[] lines=text.trim().split("\\R",-1);if(lines.length==0)return new String[0];
   String line=lines[lines.length-1].trim();
-  if(!line.matches("(?i)@(?:ChatGPT|モガドール|Muse|Grok|DeepSeek|Claude|ALL)(?:[ \\t　]+@(?:ChatGPT|モガドール|Muse|Grok|DeepSeek|Claude|ALL))*"))return 0;
+  if(!line.matches("(?i)@(?:ChatGPT|モガドール|Muse|Grok|DeepSeek|Claude|ALL|YOU|STOP)(?:[ \\t　]+@(?:ChatGPT|モガドール|Muse|Grok|DeepSeek|Claude|ALL|YOU|STOP))*"))return new String[0];
   boolean fenced=false;for(int i=0;i<lines.length-1;i++)if(lines[i].trim().startsWith("\u0060\u0060\u0060")||lines[i].trim().startsWith("~~~"))fenced=!fenced;
-  if(fenced)return 0;
+  return fenced?new String[0]:line.split("[ \\t　]+");
+ }
+ static int control(String text){
+  int result=NONE;
+  for(String token:tokens(text)){
+   if(token.equalsIgnoreCase("@STOP"))return STOP;
+   if(token.equalsIgnoreCase("@YOU"))result=YOU;
+  }
+  return result;
+ }
+ static int targets(String text,int mask,int from){
   int result=0;
-  for(String token:line.split("[ \\t　]+")){
+  // STOP is terminal even when an AI mistakenly appends another mention.
+  if(from>=0&&control(text)==STOP)return 0;
+  for(String token:tokens(text)){
    String n=token.substring(1);
    if(n.equalsIgnoreCase("ALL"))result|=mask;
    else if(n.equalsIgnoreCase("Muse"))result|=2;
@@ -24,12 +37,14 @@ final class MentionRouting {
   StringBuilder names=new StringBuilder();for(int i:Participants.tabs(mask)){if(names.length()>0)names.append(" / ");names.append("@").append(name(i));}
   return "【COLOSSEUM 共通通信規約】\n参加者: YOU（人間） / "+names+"\n"
    +"次に発言してほしいAIがいる場合のみ、回答末尾の独立した1行にメンションを書いてください。複数は空白区切り、@ALL は自分以外の全参加AI。メンションなしは通常順。本文中の言及は宛先指定になりません。\n"
+   +"人間の判断・回答が必要なら末尾に @YOU と書くと自動中継が停止し、YOUの発言待ちになります。@YOU @Claude のように併記した場合は指定AIの回答を得てから停止します。\n"
+   +"議論・作業が完了し、追加回答が不要なら結論を述べた後、末尾に @STOP と書いてください。アプリが自動中継を終了します。@STOP は他のメンションより優先されます。@ALL は人間を含みません。\n"
    +"未共有履歴は文脈として届きます。今回の発言要求だけに応答し、他AIの役を演じず、YOUの指示を優先してください。不要な反復を避け、成果物共有には共通Dropboxを使用できます。\n\n";
  }
  static int shared(JSONObject e){int a=author(e.optString("author"));return e.optInt("shared")|e.optInt("posted")|(a<0?0:1<<a);}
  static void plan(JSONObject e,int mask)throws JSONException{
   if(e==null||author(e.optString("author"))<0||e.optBoolean("routePlanned")||closed(e))return;
-  e.put("routePlanned",true).put("route",targets(e.optString("body"),mask,author(e.optString("author"))));
+  e.put("routePlanned",true).put("route",targets(e.optString("body"),mask,author(e.optString("author")))).put("routeControl",control(e.optString("body")));
  }
  // A delivery request has a lifecycle independent of the conversation ledger.
  static boolean closed(JSONObject e){return e.optBoolean("routeClosed");}
@@ -60,6 +75,20 @@ final class MentionRouting {
   }
   return count;
  }
+ // Controls are only taken from planned, live assistant events, never from shared text.
+ static JSONObject pendingControl(JSONArray a,int mask,int kind){
+  for(int i=0;i<a.length();i++){
+   JSONObject e=a.optJSONObject(i);if(e==null||closed(e)||e.optBoolean("controlDone")||e.optInt("routeControl")!=kind)continue;
+   int from=author(e.optString("author"));if(from>=0&&Participants.has(mask,from))return e;
+  }return null;
+ }
+ static Job controlJob(JSONObject e,int mask){
+  int from=author(e.optString("author")),p=pendingMask(e,mask);
+  if(from<0||p==0)return null;
+  int t=from;for(int i=0;i<Integer.bitCount(mask);i++){t=Participants.next(mask,t);if((p&(1<<t))!=0)return new Job(e,t);}
+  return null;
+ }
+ static void consumeControl(JSONObject e)throws JSONException{e.put("controlDone",true);}
  static final class Job{final JSONObject event;final int to;Job(JSONObject e,int t){event=e;to=t;}}
  static Job pending(JSONArray a,int mask){
   for(int i=0;i<a.length();i++){
