@@ -28,7 +28,29 @@ final class ClaudeScripts {
   const key=e.getAttribute('data-turn-key')||e.closest('[data-turn-key]')?.getAttribute('data-turn-key')||'';
   return key?r+':'+key:'';
  };
- const userData=e=>{const u=message(e,'user'),id=messageId(u,'user'),text=norm(u?.innerText);return id&&text?{user:text,userId:id}:null;};
+ // Claude renders the actual user text inside p.whitespace-pre-wrap.break-words.
+ // Keep separate representations: never infer equality from length or similarity.
+ const userData=e=>{
+  const u=message(e,'user'),id=messageId(u,'user');
+  if(!u||!id)return null;
+  const display=norm(u.innerText);
+  const found=list(u,'p.whitespace-pre-wrap.break-words');
+  const parts=found.filter(x=>!found.some(y=>y!==x&&y.contains(x)));
+  const raw=parts.length?norm(parts.map(x=>x.textContent||'').join('\\n')):'';
+  const rendered=parts.length?norm(parts.map(x=>x.innerText||'').join('\\n')):'';
+  // A hard break has no textContent of its own; preserve it in a separate candidate.
+  const plain=n=>{
+   if(n.nodeType===3)return n.nodeValue||'';
+   if(n.nodeType!==1)return '';
+   if(n.tagName==='BR')return '\\n';
+   if(!['P','SPAN','B','STRONG','I','EM','U','S','CODE','A'].includes(n.tagName))return null;
+   const a=Array.from(n.childNodes||[]).map(plain);
+   return a.some(x=>x===null)?null:a.join('');
+  };
+  const tree=parts.map(plain),struct=parts.length&&tree.every(x=>x!==null)?norm(tree.join('\\n')):'';
+  const text=raw||struct||rendered||display;
+  return text?{user:text,userId:id,userRaw:raw,userParagraph:rendered,userStructural:struct,userDisplay:display,userSource:raw?'claude_paragraph_raw':'claude_user_message',userCount:1,userParts:parts.length}:null;
+ };
  const busy=()=>!!(scope&&list(scope,'[data-busy],[data-stop-arm]').length||log&&list(log,'[data-testid="assistant-message"][data-busy],[data-testid="assistant-message"][data-is-streaming="true"]').length);
  const orderOK=()=>log&&getComputedStyle(log).flexDirection!=='column-reverse';
  const paragraphText=el=>{
@@ -65,7 +87,7 @@ final class ClaudeScripts {
  const a=rows(),tail=lastRow();if(!tail)return {status:'unknown'};
  const e=a.slice().reverse().find(x=>role(x)==='user');
  if(!e)return {status:'empty'};
- const u=userData(e);return u?{status:'posted',marker:u.userId,user:u.user}:{status:'unknown'};
+ const u=userData(e);return u?{status:'posted',marker:u.userId,...u}:{status:'unknown'};
  """);}
  static String destination(){return run("""
  if(!editor||!scope)return {status:'composer_missing'};
@@ -90,7 +112,7 @@ final class ClaudeScripts {
  const b=roots.filter(x=>!roots.some(y=>y!==x&&y.contains(x)));
  if(!b.length||list(answer,'[data-testid="message-actions"]').length!==1)return {status:'response_missing',reason:'body_or_footer',turns:n};
  const text=b.map(x=>norm(x.innerText)).filter(Boolean).join('\\n\\n');
- return text?{status:'ok',kind:'candidate',id,text,...u,userSource:'claude_user_message',userCount:1,userParts:1,lastRole:'assistant',turns:n}:{status:'no_reply'};
+ return text?{status:'ok',kind:'candidate',id,text,...u,lastRole:'assistant',turns:n}:{status:'no_reply'};
  """);}
  static String write(String value){return run("const body="+JSONObject.quote(value)+";"+"""
  if(!editor||!scope||!home&&!thread)return {status:'composer_missing'};
