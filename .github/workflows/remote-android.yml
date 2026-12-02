@@ -70,12 +70,12 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/remote-cert.txt"
           grep -i '426e95200113c85b68cbef6feaa8942d74830bfade4f33714bbf00da8585e2a2' "$RUNNER_TEMP/remote-cert.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.colosseum.remote'"
-          cp "$apk" COLOSSEUM-REMOTE-v0.1.0.apk
+          cp "$apk" COLOSSEUM-REMOTE-v0.2.0.apk
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'true'
         with:
-          name: COLOSSEUM-REMOTE-v0.1.0
-          path: COLOSSEUM-REMOTE-v0.1.0.apk
+          name: COLOSSEUM-REMOTE-v0.2.0
+          path: COLOSSEUM-REMOTE-v0.2.0.apk
           if-no-files-found: error
           retention-days: 14
       - name: Remove temporary key
