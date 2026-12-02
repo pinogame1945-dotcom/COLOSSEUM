@@ -35,9 +35,9 @@ public final class MainActivity extends Activity {
     private boolean busy, foreground, dead;
     private LinearLayout root, members, messages, footer, roundBar;
     private TextView title, status, nextLabel, hint;
-    private Button connect, send, next, stop, olderButton;
+    private Button connect, send, stop, olderButton;
     private EditText input;
-    private Spinner target;
+    private Spinner target, rounds;
     private ScrollView scroll;
     private JSONArray older=new JSONArray();
     private long cursor=0;
@@ -82,8 +82,8 @@ public final class MainActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(true);messages=col();messages.setPadding(dp(16),dp(10),dp(16),dp(20));
         scroll.addView(messages,new ScrollView.LayoutParams(-1,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         footer=col();footer.setPadding(dp(12),dp(8),dp(12),dp(10));footer.setBackgroundColor(BG);add(root,footer);
-        roundBar=row();nextLabel=label("",13,MUTED);roundBar.addView(nextLabel,new LinearLayout.LayoutParams(0,-2,1));next=button("次へ",this::previewRound);next.setBackground(shape(BLUE,12));roundBar.addView(next);stop=button("停止",()->command(obj("op","round_stop","room",room)));roundBar.addView(stop);add(footer,roundBar);
-        LinearLayout opts=row();target=new Spinner(this);opts.addView(target,new LinearLayout.LayoutParams(0,-2,1));hint=label("",12,MUTED);opts.addView(hint,new LinearLayout.LayoutParams(0,-2,1));add(footer,opts);
+        roundBar=row();nextLabel=label("",13,MUTED);roundBar.addView(nextLabel,new LinearLayout.LayoutParams(0,-2,1));stop=button("停止",()->command(obj("op","round_stop","room",room)));roundBar.addView(stop);add(footer,roundBar);
+        LinearLayout opts=row();target=new Spinner(this);opts.addView(target,new LinearLayout.LayoutParams(0,-2,1));rounds=new Spinner(this);ArrayAdapter<String> roundOptions=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"3周","5周","10周","20周","無制限"});roundOptions.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);rounds.setAdapter(roundOptions);opts.addView(rounds,new LinearLayout.LayoutParams(0,-2,1));hint=label("",12,MUTED);opts.addView(hint,new LinearLayout.LayoutParams(0,-2,1));add(footer,opts);
         target.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long n){controls();}public void onNothingSelected(AdapterView<?> p){}});
         LinearLayout entry=row();entry.setPadding(dp(10),dp(4),dp(4),dp(4));entry.setBackground(shape(CARD,20));
         input=new EditText(this);input.setTextColor(FG);input.setHintTextColor(MUTED);input.setTextSize(16);input.setHint("メッセージを入力");input.setBackgroundColor(Color.TRANSPARENT);input.setPadding(dp(4),dp(8),dp(8),dp(8));input.setMinLines(1);input.setMaxLines(5);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
             try{result=t.run();}catch(Exception e){failure=e;}
             JSONObject r=result;Exception f=failure;
             ui.post(()->{if(dead)return;busy=false;
-                try{if(f!=null)error(f);else{if(!silent)notice("");ok.run(r);}}
+                try{if(f!=null){if(f instanceof Rejected&&room!=null)pending.remove(room);error(f);}else{if(!silent)notice("");ok.run(r);}}
                 catch(Exception e){error(e);}finally{if(after!=null)after.run();controls();}
             });
         });
@@ -153,7 +153,20 @@ public final class MainActivity extends Activity {
     }
     void openDesktop(){
         if(session==null)return;
-        new AlertDialog.Builder(this).setTitle("ブラウザ管理").setMessage("VPSのログインや画面確認を外部ブラウザで開きます。").setNegativeButton("取消",null).setPositiveButton("開く",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://"+session.host+":8770/vnc.html")))).show();
+        final String host=session.host;
+        android.webkit.WebView view=new android.webkit.WebView(this);
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setAllowFileAccess(false);
+        view.getSettings().setAllowContentAccess(false);
+        view.setWebViewClient(new android.webkit.WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView w,android.webkit.WebResourceRequest req){
+                Uri u=req.getUrl();return !"http".equals(u.getScheme())||!host.equals(u.getHost())||u.getPort()!=8770;
+            }
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("ブラウザ・ログイン管理").setView(view).setPositiveButton("閉じる",null).create();
+        dialog.setOnDismissListener(d->{view.stopLoading();view.destroy();});dialog.show();
+        dialog.getWindow().setLayout(-1,-1);view.loadUrl("http://"+host+":8770/vnc.html");
     }
     void changeRoom(String i){
         if(room!=null)drafts.put(room,input.getText().toString());
@@ -185,20 +198,20 @@ public final class MainActivity extends Activity {
     }
     JSONArray selectedTargets(){
         JSONObject r=state==null?null:state.optJSONObject("room");JSONArray m=arr(r,"members"),a=new JSONArray();
-        Object item=target.getSelectedItem();String selected=item==null?"全員":item.toString();
-        for(int i=0;i<m.length();i++){String n=text(m.optJSONObject(i),"agent");if(selected.equals("全員")||selected.equals(n))a.put(n);}return a;
+        Object item=target.getSelectedItem();String selected=item==null?"通常":item.toString();
+        for(int i=0;i<m.length();i++){String n=text(m.optJSONObject(i),"agent");if(selected.equals("通常")||selected.equals(n))a.put(n);}return a;
     }
     boolean targetsReady(){
         if(state==null||room==null)return false;JSONArray selected=selectedTargets(),m=arr(state.optJSONObject("room"),"members");if(selected.length()==0)return false;
-        for(int i=0;i<selected.length();i++){boolean found=false;for(int j=0;j<m.length();j++){JSONObject x=m.optJSONObject(j);if(selected.optString(i).equals(text(x,"agent"))&&x.optBoolean("ready"))found=true;}if(!found)return false;}
+        for(int i=0;i<1;i++){boolean found=false;for(int j=0;j<m.length();j++){JSONObject x=m.optJSONObject(j);if(selected.optString(i).equals(text(x,"agent"))&&x.optBoolean("ready"))found=true;}if(!found)return false;}
         return true;
     }
     void controls(){
         if(send==null)return;send.setEnabled(!busy&&targetsReady());hint.setText(targetsReady()?"":"会話画面の接続待ち");
         JSONObject r=state==null?null:state.optJSONObject("round");String st=text(r,"status");
-        roundBar.setVisibility(r!=null&&!st.equals("idle")&&!st.equals("stopped")?View.VISIBLE:View.GONE);
-        next.setEnabled(!busy&&st.equals("ready"));next.setText("次へ："+text(r,"agent"));stop.setEnabled(!busy);
-        nextLabel.setText(st.equals("ready")?"輪番 "+r.optInt("turn"):st.equals("waiting")?"回答待ち":text(r,"detail"));
+        roundBar.setVisibility(r!=null&&!st.equals("idle")&&(!st.equals("stopped")||!text(r,"detail").isEmpty())?View.VISIBLE:View.GONE);
+        stop.setEnabled(!busy&&!st.equals("stopped"));
+        nextLabel.setText(st.equals("ready")?"自動中継："+text(r,"agent"):st.equals("waiting")?"回答待ち："+text(r,"agent"):text(r,"detail"));
         if(connect!=null)connect.setEnabled(!busy);
     }
     void sendMessage(){
@@ -206,17 +219,11 @@ public final class MainActivity extends Activity {
         String body=input.getText().toString();if(body.trim().isEmpty())return;
         JSONArray targets=selectedTargets();JSONObject req=pending.get(room);
         if(req!=null&&(!body.equals(text(req,"text"))||!targets.toString().equals(arr(req,"targets").toString()))){
-            toast("前回の投稿確認が必要です。同じ内容・宛先で確認してください。");return;
+            pending.remove(room);req=null;
         }
-        if(req==null){req=obj("op","room_submit","room",room,"id",id(),"text",body,"targets",targets);pending.put(room,req);}
+        if(req==null){req=obj("op","room_submit","room",room,"id",id(),"text",body,"targets",targets,"rounds",new int[]{3,5,10,20,0}[Math.max(0,rounds.getSelectedItemPosition())]);pending.put(room,req);}
         final JSONObject d=req;final Session c=session;final String selected=room;
         request(()->c.api(d),r->{pending.remove(selected);if(input.getText().toString().equals(body))input.setText("");state=r;render(true);},null,false);
-    }
-    void previewRound(){
-        JSONObject r=state==null?null:state.optJSONObject("round");if(busy||!"ready".equals(text(r,"status")))return;
-        final String token=text(r,"token"),selected=room;
-        TextView preview=label(text(r,"text"),15,FG);preview.setTextIsSelectable(true);preview.setPadding(dp(18),dp(8),dp(18),dp(8));ScrollView sc=new ScrollView(this);sc.addView(preview);
-        new AlertDialog.Builder(this).setTitle("次の発言："+text(r,"agent")).setView(sc).setNegativeButton("取消",null).setPositiveButton("送信",(d,w)->{if(selected.equals(room))command(obj("op","round_next","room",selected,"id",token));}).show();
     }
     String stateName(String s){
         switch(s){case "QUEUED":return "送信待ち";case "DRAFTING":return "入力中";case "READY":return "送信準備";case "SENDING":return "投稿中";case "WAITING":return "回答待ち";case "COMPLETE":return "回答完了";case "UNCERTAIN":return "結果未確認・再送なし";case "STOPPED":return "追跡停止";default:return s;}
@@ -228,13 +235,13 @@ public final class MainActivity extends Activity {
         if(p!=null){for(int i=0;i<history.length();i++)if(text(p,"id").equals(text(history.optJSONObject(i),"id"))){if(input.getText().toString().equals(text(p,"text")))input.setText("");pending.remove(room);break;}}
         String mk=m.toString();if(!mk.equals(memberKey)){
             memberKey=mk;members.removeAllViews();StringBuilder sb=new StringBuilder();boolean all=true;ArrayList<String> options=new ArrayList<>();
-            if(m.length()>1)options.add("全員");
+            if(m.length()>1)options.add("通常");
             for(int i=0;i<m.length();i++){JSONObject a=m.optJSONObject(i);boolean ready=a.optBoolean("ready");all&=ready;if(sb.length()>0)sb.append("   ");sb.append(ready?"● ":"○ ").append(text(a,"agent"));options.add(text(a,"agent"));}
             TextView chips=label(sb.toString(),14,all?0xff9ed4b3:MUTED);add(members,chips);
             connect=null;if(!all){LinearLayout line=row();connect=button("接続・復旧",this::connectRoom);line.addView(connect);StringBuilder details=new StringBuilder();for(int i=0;i<m.length();i++){JSONObject a=m.optJSONObject(i);if(!a.optBoolean("ready"))details.append(text(a,"detail")).append(" ");}TextView msg=label(details.toString(),12,MUTED);line.addView(msg,new LinearLayout.LayoutParams(0,-2,1));add(members,line);}
             Object prev=target.getSelectedItem();ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,options);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);target.setAdapter(adapter);if(prev!=null&&options.contains(prev.toString()))target.setSelection(options.indexOf(prev.toString()));
         }
-        if(m.length()>1&&history.length()==0){target.setSelection(0);target.setEnabled(false);}else target.setEnabled(true);
+        target.setEnabled(true);
         controls();if(older.length()==0)cursor=state.optLong("older",0);
         String key=older.toString()+history.toString()+cursor;if(!bottom&&key.equals(historyKey))return;historyKey=key;
         boolean atBottom=scroll.getChildAt(0).getHeight()-scroll.getHeight()-scroll.getScrollY()<dp(90);int oldY=scroll.getScrollY();
@@ -262,7 +269,8 @@ public final class MainActivity extends Activity {
         },null,false);
     }
 
-    // No WebView. Only the authenticated API of a user-selected Tailscale IPv4 server.
+    // Native chat client; the optional management view is restricted to the server.
+    private static final class Rejected extends IOException { Rejected(String message){super(message);} }
     private static final class Session {
         final String host,origin,auth;String csrf="";
         Session(String host,String password){
@@ -280,17 +288,16 @@ public final class MainActivity extends Activity {
                 int code=c.getResponseCode();if(code==401)throw new IOException("認証に失敗しました。パスワードを確認してください");
                 InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();
                 String s="";if(in!=null){try(InputStream stream=in;ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=stream.read(buf))!=-1){if(b.size()+n>4000000)throw new IOException("応答が大きすぎます");b.write(buf,0,n);}s=new String(b.toByteArray(),StandardCharsets.UTF_8);}}
-                if(code<200||code>=300){String msg="HTTP "+code;try{msg=new JSONObject(s).optString("error",msg);}catch(JSONException ignored){}if(code==403)csrf="";throw new IOException(msg);}
+                if(code<200||code>=300){String msg="HTTP "+code;try{msg=new JSONObject(s).optString("error",msg);}catch(JSONException ignored){}if(code==403)csrf="";if(code>=400&&code<500)throw new Rejected(msg);throw new IOException(msg);}
                 return s;
             }finally{c.disconnect();}
         }
         JSONObject api(JSONObject d)throws Exception{
             if(csrf.isEmpty()){
-                // Obtain the server-issued token from the existing authenticated ARENA page.
-                Matcher m=Pattern.compile("const csrf=\"([a-f0-9]{64})\"").matcher(exchange("/live",null));
-                if(!m.find())throw new IOException("ARENAセッションを確認できません。v0.6.3互換サーバーが必要です");csrf=m.group(1);
+                JSONObject authSession=new JSONObject(exchange("/api/session",null));
+                csrf=authSession.optString("csrf","");if(!csrf.matches("[a-f0-9]{64}"))throw new IOException("対応するCOLOSSEUMサーバーが必要です");
             }
-            JSONObject r=new JSONObject(exchange("/api/live",d));if(!r.optBoolean("ok"))throw new IOException(r.optString("error","サーバー処理失敗"));return r;
+            JSONObject r=new JSONObject(exchange("/api/live",d));if(!r.optBoolean("ok"))throw new Rejected(r.optString("error","サーバー処理失敗"));return r;
         }
     }
 }
