@@ -1,22 +1,7 @@
-# COLOSSEUM REMOTE v0.1.0
+# COLOSSEUM REMOTE v0.2.0
 
-A separate Android client for COLOSSEUM SERVER v0.6.3. No WebView or AI browser automation is included in this client. It operates the authenticated ARENA API over a user-selected Tailscale IPv4 address (100.64.0.0/10), port 8768.
+Native Android is the sole chat interface. Connect over the existing authenticated Tailscale server; the server handles browser sessions, conversation history, and relay execution. The app retrieves its CSRF token from GET /api/session and sends room operations to POST /api/live. Requires the matching server branch fix/legacy-conversation-flow; the old server HTML session endpoint is no longer used.
 
-- Separate application ID: com.colosseum.remote
-- Native chat list, participant selection, conversation history, input, status, round preview and user-approved send, stop.
-- Uses existing server Basic authentication and server-issued CSRF token from GET /live. POST /api/live with existing Origin and CSRF checks. No redirect following, no auto resend.
-- Host saved locally; credentials retained only for the current process. Do not enter credentials unless Tailscale is connected to the expected private VPS.
-- Browser login/management opens the external browser only on explicit request.
-- Existing server database and Android app are unchanged. This client does not fix server-side relay or navigation faults.
+Normal send starts sequential relay with an explicitly selected round count. Direct selection sends only to that AI. Stop, @YOU and @STOP end the run. No next-turn approval button. Server browser/login management is available within a restricted in-app noVNC view. No server or browser data deletion. Application ID and signing identity remain unchanged.
 
-## Build
-JDK 17, Gradle 8.9, Android SDK 35:
-`gradle -p remote --no-daemon :app:assembleDebug`
-
-The Remote APK workflow builds the remote-client branch and publishes an artifact if the existing signing bundle is available. Existing COLOSSEUM app signing identity is reused with the distinct application ID. No signing material is checked in.
-
-## First-use test
-1. Open app, enter VPS Tailscale IPv4 and existing ARENA admin password.
-2. Open an existing room. Verify its history; reconnect if needed.
-3. Send a short test prompt. Verify responses.
-4. Verify a manually approved round preview or stop. Known server verify_pending fault can still prevent delivery.
+Build: JDK 17, Gradle 8.9, Android SDK 35; gradle -p remote --no-daemon :app:assembleDebug. Workflow publishes COLOSSEUM-REMOTE-v0.2.0.apk when permanent signing is available. Validate native APK and live server on device before deployment.
